@@ -1,0 +1,6 @@
+name = "numpy-introselect"
+version = "0.1.0"
+defaultTargets = ["Introselect"]
+
+[[lean_lib]]
+name = "Introselect"
