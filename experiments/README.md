@@ -32,7 +32,7 @@ Omit `--parallel` to reduce peak memory. The [runner](check.sh) prints its outpu
 
 ## Figures and timings
 
-Run `python experiments/plot.py` from the root to draw the [random-block figure](../docs/paper/blocks.pdf) into `.lake/paper/blocks.pdf`. The [README figure](../docs/figures/decreasing.svg) comes from `python scripts/figure.py`.
+Run `python experiments/plot.py` from the root to draw the [random-block figure](../docs/paper/blocks.pdf) into `.lake/figures/blocks.pdf`. The [README figure](../docs/figures/decreasing.svg) comes from `python scripts/figure.py`.
 
 [benchmark.py](benchmark.py) measures unmodified public calls on arrays prepared before timing. It randomizes call order with seed 8012. The [archived timings](benchmark.csv) are machine dependent and excluded from bytewise checks. To record a fresh run, redirect its output to a new file. The decreasing comparison uses shape `descending` and methods `median` and `quantile50`.
 

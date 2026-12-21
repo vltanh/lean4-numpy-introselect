@@ -30,6 +30,6 @@ for label,name,color,symbol in [('Swapped','swapped_per_key','#a64418','o'),('Or
 fig.text(.065,.91,'Mean comparisons per element',weight='bold',color='#233943',va='center',size=9.7)
 fig.text(.98,.91,'128 paired samples per size',ha='right',color='#43555d',va='center',size=8.4)
 ax.text(20.5,0,'Array size',va='center',ha='left',color='#324b5a',size=8.5)
-out = root.parent / ".lake" / "paper"
+out = root.parent / ".lake" / "figures"
 out.mkdir(parents=True, exist_ok=True)
 fig.savefig(out / "blocks.pdf")
