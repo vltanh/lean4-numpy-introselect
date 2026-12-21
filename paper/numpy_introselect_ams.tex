@@ -1,0 +1,805 @@
+\documentclass[11pt,reqno]{amsart}
+\usepackage[letterpaper,top=1.05in,bottom=1.02in,left=1.12in,right=1.12in,headheight=14pt,headsep=17pt]{geometry}
+\usepackage{amsmath,amssymb,booktabs,xcolor,graphicx}
+\definecolor{ink}{HTML}{155473}
+\usepackage[colorlinks=true,linkcolor=ink,urlcolor=ink,citecolor=ink,pdftitle={When is NumPy selection linear? Medians, quantiles and random cyclic shifts}]{hyperref}
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{proposition}[theorem]{Proposition}
+\newcommand{\EE}{\mathbb E}
+\newcommand{\PP}{\mathbb P}
+\newcommand{\VV}{\operatorname{Var}}
+\newcommand{\N}{\mathcal N}
+\newcommand{\KL}{\operatorname{KL}}
+\newcommand{\TV}{\operatorname{TV}}
+\newcommand{\Exp}{\operatorname{Exp}}
+\newcommand{\np}[1]{\texttt{#1}}
+\newcommand{\src}[2]{\href{https://github.com/numpy/numpy/blob/#1}{#2}}
+\newcommand{\heading}[1]{\par\smallskip\noindent\textbf{\color{ink}#1}\enspace}
+\setlength{\parindent}{1.12em}
+\setlength{\parskip}{1.5pt}
+\renewcommand{\arraystretch}{1.13}
+\setlength{\emergencystretch}{1em}
+\raggedbottom
+\allowdisplaybreaks
+\title[When is NumPy selection linear?]{When is NumPy selection linear?\\ Medians, quantiles and random cyclic shifts}
+\date{}
+\subjclass[2020]{Primary 68W40, 68Q25. Secondary 68W20, 60C05}
+\keywords{Selection, Quickselect, order statistics, NumPy, cyclic shifts, Lean, Gumbel top-$k$, smoothed analysis}
+\begin{document}
+\begin{abstract}
+Two standard ways to compute the median of the same decreasing array have different asymptotic costs in NumPy. The median uses $\Theta(n)$ comparisons. The default interpolated 50th percentile uses $\Theta(n\log n)$. Randomly rotating a decreasing array also makes the median itself cost $\Theta(n\log n)$ in expectation. At least half the offsets up to a vanishing error force this order of work. We prove exact counts for the ordinary selection phase in Lean~4, and verify them against instrumented NumPy code. The results concern the generic comparison kernel on distinct keys. We also derive sharp bounds under independent Gumbel perturbations. A total variation distance of order $(\log n)/n$ from uniform weights already permits the full expected slowdown, even after exchanging just two adjacent records.
+\end{abstract}
+\maketitle
+
+\section{Introduction}
+Consider a file of values exported in descending order. Two natural calls for its median are \np{np.median(x)} and \np{np.quantile(x, 0.5)}. On $1{,}048{,}576$ consecutive decreasing floating-point values, both give $524{,}287.5$. The selection kernels made $2{,}097{,}154$ and $52{,}354{,}665$ comparisons, respectively. The factor of almost $25$ grows without bound in the comparison model.
+
+The reason is a single preliminary scan. The default quantile first moves the minimum to the front. The next partitions then discard just two keys at a time, alternating between the largest and smallest ranks. The direct median immediately finds a central pivot. Section~\ref{s:edge} proves the separation for every sufficiently large length of either parity and gives an exact formula for the work accumulated before fallback.
+
+NumPy documents a linear worst-case bound for \np{partition} \cite{npdocs}. The code we analyze permits logarithmically many sampled partitions before invoking a deterministic fallback. Musser \cite{musser} had already identified the problem with using such a depth bound for selection. A NumPy issue also questioned the documentation in 2022 \cite{ticket}. We investigate which public operations reach this behavior, how often it occurs under specific randomizations and what determines its severity.
+
+\heading{A random starting position.}
+Imagine a circular array of decreasing measurements. If the starting position is uniformly random, every individual sample position is uniform over the records. The three positions used to choose a pivot are dependent. Section~\ref{s:phase} shows that the expected median cost is still $\Theta(n\log n)$. For at least $n/2-O(\log n)$ shifts, three initial partitions are followed by a long sequence discarding exactly three keys per pass. The same lower order holds for fixed quantiles above one quarter. This is a statement about random rotations of one order. It does not describe a uniformly shuffled array or the frequency of these layouts in production.
+
+\heading{Independent noise.}
+A common way to draw three items without replacement is to add independent Gumbel noise to each log weight and find the three largest scores. Imagine moving one record to a different place by exchanging it with another. If each record keeps its noisy score, the same three win. How much more work could it take to find them?
+
+For the selection code studied here, the expected number of comparisons can rise from linear to order $n\log n$. This happens even when the probability distribution of the three winners converges in total variation to the uniform sampling law. In an experiment with $1{,}048{,}576$ records, only 120 had an exceptional weight. Exchanging the first two records raised the mean from $2.39$ to $45.74$ comparisons per record. The exceptional weights span many orders of magnitude. Quantifying this dependence is one purpose of the paper.
+
+Xie et al.\ \cite[p.~22]{xie} cite \np{numpy.argpartition} as the linear-time selection step of their importance sampler for language-model training. The noise in that algorithm randomizes every input score. This raises a substantive question even after one knows a deterministic bad permutation. Does the randomization restore linear cost uniformly over the weights and their order?
+
+We answer that question and quantify exactly how close the weights can be to uniform while still admitting a slowdown. We count comparisons in the generic code. The selected values and the law of the sampler remain correct. The claims do not cover every SIMD backend, data preparation, or end-to-end training time.
+
+\subsection{The model}
+All ranks start at zero. An ordered vector of positive weights gives probabilities $p_i=w_i/\sum_j w_j$. For independent standard Gumbels $G_i$, with distribution function $\exp(-e^{-x})$, let
+\[
+               Y_i=-\log w_i-G_i,\qquad T_i=e^{Y_i}.
+\]
+The $T_i$ are independent exponentials of rates $w_i$. They have exactly the order of the $Y_i$. A generic index selection call at rank $k$, followed by taking the first $k$ indices, gives the top $k$ perturbed log weights. This is the convention of the \href{https://github.com/p-lambda/dsir/blob/4802a1c71cdb1ae3c8367e20df64fe14da6d597d/data_selection/base.py\#L230-L243}{DSIR code}. Write $C_k$ for the number of key comparisons in that call, including all recursive calls. Expectations are over the noise. The positions of the weights stay fixed. We use exact continuous scores in the probabilistic model.
+
+Put $U_i=1/n$, $\TV(p,U)=\frac12\sum_i|p_i-U_i|$ and $\KL(p\|q)=\sum_i p_i\log(p_i/q_i)$. All unmarked logarithms are natural. For a discrepancy $\Delta$ write
+\[
+ W_\Delta(n,k,\epsilon)
+  =\sup\{\EE C_k(p):p_i>0,\ \textstyle\sum_i p_i=1,\ \Delta(p)\le\epsilon\}.
+\]
+This is a worst case over \emph{ordered} probabilities under a constraint. The same multiset may have much lower cost in another order.
+
+\begin{theorem}[Distance from uniform]\label{t:mainKL}
+Let $3\le k\le\lfloor n/2\rfloor$, $B=n\epsilon$ and $\ell=\log\log n$. For all sufficiently large $n$, uniformly in $k$ and $\epsilon\ge0$,
+\begin{align}
+ W_{\TV(p,U)} &\asymp n\bigl(1+\min\{B,\log n\}\bigr),\label{eq:tv}\\
+ W_{\KL(p\|U)} &\asymp n\bigl(1+\min\{B,\log n\}\bigr),\label{eq:fkl}\\
+ W_{\KL(U\|p)} &\asymp n\bigl(1+\min\{B/\ell,\sqrt B,\log n\}\bigr).\label{eq:rkl}
+\end{align}
+Here $\asymp$ means two-sided bounds by positive absolute constants. The lower bounds are attained up to constants by arrays that cost $\Theta(n)$ in expectation before one adjacent exchange.
+\end{theorem}
+
+Section~\ref{s:adjacent} proves the adjacent-exchange assertion and extends all three estimates to $k\le(1-\eta)n$ for fixed $\eta>0$, and to the usual median and fixed interior quantile calls on the noisy scores.
+
+The lower endpoint $3$ matters. Ranks $0,1,2$ take at most three scans by a special branch. Selecting the first three items with a call at rank $3$ already admits the full effect. A call at rank $2$ and the same three-item slice would also identify the winners. The cutoff only addresses this small special case.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Constraint & Largest linear scale & First $n\log n$ scale\\
+\midrule
+$\TV(p,U)$ or $\KL(p\|U)$ & $1/n$ & $(\log n)/n$\\
+$\KL(U\|p)$ & $(\log\log n)/n$ & $(\log n)^2/n$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent Both columns concern orders of magnitude of the \emph{allowance} $\epsilon$. Small reverse entropy penalizes extremely small probabilities more heavily. This explains why the last row allows more error before the cost becomes superlinear.
+
+\begin{theorem}[Weight range]\label{t:range}
+Let $W_R$ be the same supremum under $\max_i w_i/\min_i w_i\le R$, and let $Q=\min(R,n)$. For $3\le k\le\lfloor n/2\rfloor$,
+\[
+ c n(1+\log Q)\ \le\ W_R\ \le\
+ C\min\{n(1+\log n),\,n(1+\log R)+kR\}.
+\]
+For every fixed $0<\eta<1$, uniformly for $3\le k\le n^{1-\eta}$,
+\[
+             W_R\asymp_\eta n(1+\log Q).
+\]
+For the entire first half of the ranks, a sequence of range allowances admits a uniform linear bound if and only if it is bounded.
+\end{theorem}
+In particular, a fixed bound on all log-weight differences suffices for linear expected cost in every order. When the range grows, the lower bound needs just two different weights. Their sampled scores can overlap substantially in rank. Section~\ref{s:range} proves the result without requiring complete separation.
+
+\subsection{Other results and proof strategy}
+Sections~\ref{s:kernel}--\ref{s:phase} give the deterministic and random-rotation results. Section~\ref{s:random} gives the leading constant and normal fluctuations after a swap in two random blocks. For the new upper bounds we expose a sequence of partitions while leaving the surviving exponential variables independent on a common interval. A second ingredient is specific to the in-place partition. After a pivot of moderate rate, a small set of exceptional rates is unlikely to control the next sample. For the lower bounds, a deterministic inversion inequality controls the effect of random errors in a prescribed order. Sections~\ref{s:exp}--\ref{s:end} give finite checks, the scope of the Lean proofs, remedies and open problems.
+
+\section{Prior work and the scope of the correction}\label{s:lit}
+
+\subsection{Selection, pivot sampling and safeguards}
+Hoare's FIND \cite{hoare} follows one side of a partition. A sequence of balanced partitions visits a geometric sum of lengths. A sequence that repeatedly discards two keys can take quadratic work. Blum, Floyd, Pratt, Rivest and Tarjan \cite{bfprt} proved deterministic linear selection using comparisons. Their result supplies the basis of many fallback methods. Floyd and Rivest \cite{fr} pursued small expected comparison counts via sampling. Kiwiel \cite{kiwielrandom} refined the randomized analysis and treated implementation details, including equal keys. These results show why it is useful to separate selection as a problem from the cost of a particular choice of pivots and stopping rule.
+
+The sample of three has a substantial average-case literature. Kirschenhofer, Prodinger and Mart\'inez \cite{kpm} obtained precise average pass and comparison counts for median-of-three FIND. Mart\'inez and Roura \cite{mr} analyzed the choice of sample size in sorting and selection. These analyses use random sampling or the randomness supplied by a permutation. In our setting the sample positions are deterministic and the ranks can have different distributions at different positions. The recurrence in Section~\ref{s:random} is a minimum-of-two recurrence within one block, although the implementation selects the median of three. Its normal limit follows by an elementary instance of the analytic method studied by Hwang \cite{hwang}.
+
+Musser \cite{musser} explicitly explains why a logarithmic depth limit in selection permits $\Theta(n\log n)$ work. He proposes monitoring shrinkage or the sum of partition sizes. Valois \cite{valois} studies early detection of poor progress and remedial randomization. Alexandrescu \cite{alex} develops practical deterministic selection methods. The \href{https://doc.rust-lang.org/src/core/slice/sort/select.rs.html}{Rust selection source} provides an instructive implementation comparison, using a fixed ordinary-pass allowance before deterministic fallback. A fallback's guarantee begins when it takes control. The total work before that point requires a separate bound.
+
+\subsection{Structured and perturbed inputs}
+Bentley and McIlroy \cite{bm} made structured families and comparison counting central to the evaluation of practical sorting code. Kiwiel \cite{kiwielpart} analyzes alternative partition schemes and tests rotated inputs, among other families. Lilly \cite{lilly} gives a particularly clear account of why one-position rotations defeat many first--middle--last rules. A different rearrangement can change the next sample. This is why the proof below follows the exact swaps, including the final exchange with the pivot.
+
+Fouz, Kufleitner, Manthey and Zeini Jahromi \cite{fouz} analyze Hoare's Find under additive noise and random partial permutations, including lower bounds for the median-of-three rule. Their work already shows that random perturbations can coexist with poor selection performance. We address independent, nonidentically distributed exponential keys, a particular in-place rearrangement, a logarithmic cap and a recursive fallback. We seek matching costs under constraints on the sampling distribution. The bounds in Theorem~\ref{t:mainKL} concern the weights before perturbation. A distance between laws on full permutations would pose a different question.
+
+\subsection{NumPy and the priority record}
+Harris et al.\ \cite{harris} describe NumPy's role in scientific computing. The complexity claim evaluated here comes from the library reference and release notes \cite{npdocs}. The 1.8.0 notes contrast partitioning with sorting for order statistics. In 2022, NumPy issue 22186 proposed $O(n\log n)$, and pull request 22202 discussed the median-of-medians protection \cite{ticket}. The issue was closed with the original bound retained. These records preclude a claim to be the first to suspect the asymptotic error. We provide a source-specific proof and transfer it to public calls. We are unaware of an earlier analysis giving the decreasing-array separation, the uniform cyclic-shift lower bound for this code, the distance bounds, the two-block fluctuation result, or the corresponding one-swap theorem for this kernel.
+
+\subsection{Weighted sampling}
+Efraimidis and Spirakis \cite{es} assign randomized keys to weighted records. Taking negative logarithms turns their power keys into exponential waiting times. Maddison \cite{maddison} develops the connection between exponential races and Gumbel perturbations. Kool, van Hoof and Welling \cite{kool} give the Gumbel top-$k$ sampling rule and extend it to sequences. Those sampling identities do not require any particular selection routine.
+
+Xie, Santurkar, Ma and Liang \cite{xie} describe the linear-time implementation of the selection step in data selection via importance resampling. We address a uniform interpretation of the running time of the named implementation, including the expectation over its Gumbel draws. Neither a lower bound on all top-$k$ algorithms nor a failure of the sampling formula follows. We have no evidence of a slowdown on their specific training corpora.
+\section{The comparison kernel}\label{s:kernel}
+All ranks and positions are zero-based, and $\log$ denotes the natural logarithm. We analyze the usual scalable comparison model for these loops, with exact indices, finite distinct keys and constant-cost operations. Concrete tests use binary64 inputs.
+
+\heading{Dispatch.}
+In NumPy 2.3.5, \src{v2.3.5/numpy/lib/_function_base_impl.py\#L4034-L4054}{\np{\_median}} requests the middle rank or pair and appends the maximum rank for NaN handling. The default interpolating \src{v2.3.5/numpy/lib/_function_base_impl.py\#L4854-L4866}{\np{\_quantile}} path at a fixed interior floating quantile requests the extreme ranks and the interpolation neighbors. The \src{v2.3.5/numpy/_core/src/multiarray/item_selection.c\#L1308-L1309}{driver} processes the sorted ranks with a pivot stack. The \src{v2.3.5/numpy/_core/src/npysort/selection.cpp\#L455-L476}{dispatchers} only attempt the specialized SIMD routines for a single requested rank. Thus these calls reach the generic kernel even on SIMD-capable machines. The argument also applies directly to a single rank on the generic path, including the \src{v1.24.2/numpy/core/src/npysort/selection.cpp}{NumPy 1.24.2} index kernel. The \src{v2.5.4/numpy/_core/src/npysort/selection.cpp}{2.5.4 selection file} is byte-for-byte identical to its 2.3.5 counterpart. The \src{v2.5.4/numpy/lib/_function_base_impl.py\#L4004-L4033}{median}, \src{v2.5.4/numpy/lib/_function_base_impl.py\#L4798-L4803}{quantile} and \src{v2.5.4/numpy/_core/src/multiarray/item_selection.c\#L1391-L1392}{driver} still use the same rule there. We ran 2.3.5 and inspected the 2.5.4 sources. We leave other backends outside the claim.
+
+\heading{One pass.}
+Write $s$ for the active length. In the \src{v2.3.5/numpy/_core/src/npysort/selection.cpp\#L381-L434}{main loop}, the first $D=2\lfloor\log_2 n\rfloor$ ordinary passes sample the first, lower middle and last positions. Their median goes to the first position, the largest to the last and the smallest to the second by a swap with the middle. Two inward scans partition the rest around the pivot, which finally swaps with the last smaller key. For distinct keys and $s\ge 3$ the two final scan pointers are adjacent. If the pivot lands at local rank $r$, the scans move $r$ and $s-1-r$ steps. Including the three sample comparisons, the pass costs $s+2$. The algorithm continues on the side containing the requested rank.
+
+
+\begin{theorem}[Public calls and a deterministic obstruction]\label{t:main}
+For distinct finite keys, the generic middle-rank kernel has worst-case comparison count $\Theta(n\log n)$. On a one-dimensional \np{float64} array the same holds for \np{np.median(a)}, \np{np.quantile(a,q)} and \np{np.percentile(a,100*q)} with the default method and any fixed real floating-point $0<q<1$. The array
+\[
+               (n-1,0,1,\ldots,n-2)
+\]
+witnesses all these lower bounds for sufficiently large $n$ in the comparison model. One adjacent swap can change the cost of the median from $\Theta(n)$ to $\Theta(n\log n)$.
+\end{theorem}
+\begin{proof}
+Put the largest key first and the next $2D$ largest keys at the end in increasing order. The interior can be permuted arbitrarily. At each of the first $D$ passes the sample contains the largest two remaining keys and a smaller middle key. The second largest becomes pivot and the largest goes to the end. Everything between them is smaller than the pivot. The final swap brings the third largest to the front. Discarding the last two positions restores the invariant, with two fewer prescribed keys. Any requested rank whose distance from the upper end is a fixed positive fraction of the length stays on the left throughout for sufficiently large $n$. The cost of these passes alone is
+\begin{equation}\label{eq:prefix}
+    \sum_{i=0}^{D-1}(n-2i+2)=D(n+3-D).
+\end{equation}
+On the stated rotation, a preliminary rank-zero scan for the quantile swaps the first two keys. The remaining suffix is the same kind of rotation of length $n-1$, with the same depth allowance since the driver passes the original length. The first interpolation rank is $\lfloor(n-1)q\rfloor$ for the default quantile, so for large $n$ it clears the small-rank shortcut and stays on the left. The fixed interior percentile reduces to such a quantile.
+
+For an adjacent swap, let $k=\lfloor(n-1)/2\rfloor$. Keep the prescribed tail, put the largest first and the key of rank $k$ second, and arrange for the middle position to hold a key of rank below $k$. This still gives \eqref{eq:prefix}. Swapping the first two keys makes the first pivot exactly rank $k$. The possible adjacent rank and the maximum then cost only linear work, as shown next.
+
+\heading{Upper bound and remaining ranks.}
+Once the depth allowance is exhausted, the \src{v2.3.5/numpy/_core/src/npysort/selection.cpp\#L259-L277}{fallback} groups the interior into fives. It selects a median of the group medians by a fresh invocation. At least $3s/10-O(1)$ keys are on each side, by counting three keys from each complete group whose median is strictly on that side. Small cases contribute bounded cost.
+
+Let $T(s)$ bound one fresh invocation on $s$ keys. For a call of size $n$, the initial passes cost $O(n\log(n+1))$. During its fallback let $s_i$ be the successive active sizes, with $s_0\le n$ and $s_{i+1}\le 0.7s_i+O(1)$. Until reaching a constant cutoff there are $O(\log n)$ passes and $\sum_i s_i\le (10/3)n+O(\log n)$. Thus all fresh recursive calls together have input length at most $(2/3)n+O(\log n)$. Substituting $T(t)\le A t\log(t+1)$ for the smaller calls proves the same bound at $n$ by induction for sufficiently large $A$. This proof allows each recursive call to restart its depth allowance.
+
+The first central or interpolation rank is stored on the pivot stack, including when the stack is full. For the next rank the routine either already has it or seeks the minimum of the remaining interval by a scan. A requested maximum on the floating-point path costs at most a constant number of scans. The preliminary minimum in the quantile path is one scan. This proves the upper bound.\end{proof}
+
+
+\begin{lemma}[Charging the fallback]\label{l:charge}
+For a fresh generic single-rank call on $n$ distinct keys, let $S$ be the sum of the active lengths of its first at most $D$ ordinary passes, ending earlier if the target is resolved. Then $C_k\le A(n+S)$ for an absolute constant $A$.
+\end{lemma}
+\begin{proof}
+The initial shortcuts cost $O(n)$. If all $D$ passes are used with $s$ keys left, then $S\ge Ds$. The remaining cost is $O(s\log(s+1))$ by the fallback size sum above, hence $O(S+1)$. Sizes below the fallback cutoff require only constant extra work.
+\end{proof}
+
+\section{A decreasing array separates the two medians}\label{s:edge}
+
+Here and in the next section the order of the array is the only information used. A strictly decreasing list of distinct measurements, for example, gives the same comparisons as the ranks $n-1,n-2,\ldots,0$. Let $D=2\lfloor\log_2 n\rfloor$ as in Section~\ref{s:kernel}.
+
+\begin{theorem}[Two ways to compute the same median]\label{t:edge}
+On decreasing input, the direct median call uses $n+2$ comparisons for its first rank for odd $n$ and $n+2+n/2+2$ for even $n$, for $n\ge16$. For the default floating-point quantile, let $k$ denote the first interpolation rank, and suppose
+\[
+        2D+10\le n,\qquad D+1\le k\le n-D-1 .
+\]
+The minimum scan and the next $D$ sampled partitions alone take exactly
+\begin{equation}\label{eq:reverse}
+                    n-1+D(n+2-D)
+\end{equation}
+comparisons. These conditions eventually hold for every fixed interior quantile. In particular the complete median call has cost $\Theta(n)$ and the complete interpolated 50th percentile call has cost $\Theta(n\log n)$ on the same array.
+\end{theorem}
+
+\begin{proof}
+\heading{Direct median.}
+Write $m=\lfloor n/2\rfloor$. The first pivot is $m$. Sample preparation puts zero at location one and the largest key at the end. The inward scans put $t-1$ at every location $t=1,\ldots,m-1$. Indeed each misplaced key at $t\ge2$ swaps with the key at $n-t$, of value $t-1$. In the odd case position $m$ is also exchanged in the scan, and in the even case it already holds $m-1$. The final pivot exchange brings $m-1$ to the front. For odd $n$ this cut ends selection. For even $n$ the target is $m-1$ and the left subarray is now $(m-1,0,1,\ldots,m-2)$. Its pivot has rank $m-2$, leaving the target alone. This proves the first-rank counts. The stored rank $m$ is available for the even median. Including the final maximum scan, the counts are $(3n+1)/2$ for odd $n$ and $2n+2$ for even $n$.
+
+\heading{Interpolated quantile.}
+A preliminary selection of rank zero exchanges the two endpoints. The active suffix becomes
+\[
+                         (n-2,n-3,\ldots,1,n-1).
+\]
+Now the first pivot is the second largest. The next pivot is the second smallest. This repeats because the middle position moves in a predictable way. We describe the invariant to account for both parities.
+
+Index the active interval by $0,\ldots,h$, put $m=\lfloor h/2\rfloor$, and write $s$ for its minimum. At the start of a pair of passes the entry at $t<h$ is $s+h-1-t$ except at $m-1,m$. Of the entries at $m,h$, one is $s+h$ and the other, together with the entry at $m-1$, belongs to
+\[
+                      \{s+h-1-m,\ s+h-m\}.
+\]
+Initially $s=1$ and $h=n-2$. The first comparison places the maximum at $h$. The pivot is $s+h-1$ at the front. The preparatory exchange moves $s+h-2$ from position $1$ to $m$. The scans need no inner exchanges. The pivot trades with the minimum at $h-1$, so the next interval ends at $h-2$ and its endpoints are $s,s+1$.
+
+The middle of this shorter interval is $m-1$. The next preparation puts $s+1$ first, $s$ second and the old middle key at $h-2$. The pivot finishes at index $1$. On taking the right branch, old position $m$ becomes the new middle $m-2$ and holds the new maximum. The two central values occupy the preceding position and the end. All other positions have the prescribed descending values. This proves the invariant with $(s,h)$ replaced by $(s+2,h-4)$. The size assumption ensures $h\ge12$ at the start of each pair. The target starts at $k-1$ in the suffix, and the rank margins ensure that the algorithm takes every required branch. Summing $n+1-2i$ for $0\le i<D$ and adding the $n-1$ comparisons for rank zero proves \eqref{eq:reverse}. Theorem~\ref{t:main} supplies the upper bound.
+\end{proof}
+
+\begin{corollary}[Order-preserving changes]
+The preceding separation holds for any distinct real observations presented in decreasing order, including random observations sorted by value. More generally, the quantile lower bound persists if the first and last $2D+4$ positions are left unchanged and all remaining entries are permuted arbitrarily, for sufficiently large $n$.
+\end{corollary}
+\begin{proof}
+Strictly increasing transformations preserve all comparisons. For the second claim, the minimum still starts at the end. In the preceding proof every pivot in the first $D$ passes is one of the $D+1$ smallest or largest keys. Each comparison during sample preparation also involves at least one such extreme key. In the first pass of a pair the sample consists of the two largest active keys and a central key. In the second it consists of the two smallest active keys and a central key. No comparison distinguishes two permuted central keys. Induction on the comparisons therefore preserves the entire trace through the cap.
+\end{proof}
+
+\section{Random cyclic shifts}\label{s:phase}
+
+An independent random rotation makes each input position individually uniform. It leaves the relative order around a circle unchanged. We first analyze increasing order, then prove a larger average cost for decreasing order.
+
+\begin{proposition}[Increasing order]\label{p:up}
+Let $h=n-1$, $b=\lfloor h/2\rfloor$, and rotate the increasing ranks to the right by $r\ge1$. If $2r\le b$, $3\le k\le b$, $d\le D$ and $b+d(r+1)<h$, the first $d$ passes have total cost
+\[
+             d(n+2)-\frac{d(d-1)}2(r+1).
+\]
+The same conclusion holds when the $r$ largest ranks at the front are permuted arbitrarily and the smaller ranks at positions $r,\ldots,b$ are independently permuted. For a uniform shift of an increasing array the expected median cost is $\Omega(n\log\log n)$.
+\end{proposition}
+\begin{proof}
+At high index $H$ the last value is $H-r$. The head exceeds it and the middle value is smaller. The last value becomes pivot. The $r-1$ other large entries in the scan occupy positions $2,\ldots,r-1$ and, for $r\ge2$, the original middle $b$ after exchanging the middle with position one. These same positions remain occupied by large keys on every later pass. Indeed subsequent middles are strictly below $b$ and at least $r$ while the stated margins hold. Each scan exchanges these large entries with the $r-1$ largest smaller keys in the ordered tail. At the pivot index $H-r$, the final exchange sends the next smaller key to the front. All these replacement values exceed the next last value. The ordered tail above index $b$ still has value $t-r$ at $t$, and all ordinary body entries remain at most $b-r$. This proves the induction, including $r=1$ with no inner exchanges. Each pass loses $r+1$ keys.
+
+For $1\le r\le\lfloor n/16\rfloor$, one can take $\min(D,\lfloor n/(8(r+1))\rfloor)$ passes for large $n$, each costing at least $n/2$. Summing over $n/D\le r\le n/16$ and dividing by $n$ gives the asserted harmonic lower bound. We do not assert a matching upper bound for this orientation.
+\end{proof}
+
+\begin{theorem}[Decreasing order at a uniform offset]\label{t:phase}
+Let $R$ be uniform on $0,\ldots,n-1$. Rotate a decreasing array right by $R$ positions. The generic median has expected cost $\Theta(n\log n)$. For at least $n/2-O(\log n)$ individual offsets, the algorithm exhausts the ordinary budget on intervals of length at least $n/4-O(\log n)$. More precisely, if $C$ is the complete median count, then
+\[
+                 \liminf_{n\to\infty}\frac{\EE C}{nD}\ \ge\ \frac{3}{16}.
+\]
+The expectation is also $\Theta(n\log n)$ for the default quantile or percentile at every fixed fraction $1/4<q<1$.
+\end{theorem}
+
+\begin{proof}
+Fix the shift $r$ and write $h=n-1$, $m=\lfloor h/2\rfloor$, $v=\lfloor r/2\rfloor$, $p=r-v$, $z=m-p-1$, and $d=D-3$. The first $r$ positions contain $r-1,\ldots,0$. The remaining entries may be in any order above these. For the first requested rank $k$, the following sufficient conditions are useful also at finite sizes. Set $H=v-3$ and $b=\max(z,\lfloor H/2\rfloor)$. Require
+\begin{align}
+ v\ge20,\quad p+1<m-2<p+v-5,\quad r\le h,\quad
+ p<k,\quad k+3d+3\le r,\label{eq:entry}\\
+ b+3d<H,\qquad
+ 2z+1+3d<H\quad\text{or}\quad \lfloor H/2\rfloor<z .\label{eq:guard}
+\end{align}
+Here the final disjunction is in addition to the bound on $b$. We will show that the cost of the $D$ ordinary passes is exactly
+\begin{equation}\label{eq:phase}
+               n+2+2r+dv-3d(d-1)/2 .
+\end{equation}
+
+\heading{Three initial cuts.}
+The first sample has pivot $r-1$. The smaller entries already occupy the left side. The middle swaps with position one, then the pivot swaps with the zero at $r-1$. The left child starts at zero and ends with one. Its middle is at $v-1$, with value $p$. Thus its pivot is one. The next child is the right one and begins at original index two.
+
+Index that child locally from $0$ to $r-4$. Its endpoints are $r-3,p$ and its middle at $v-2$ has value $p-1$. The third pivot is therefore $p$. After preparation the exceptional large entry $r-2$ sits at $e=m-2$ and the last key is $r-3$. In the left scan positions $2,\ldots,v-4$ have large values $r-3-t$ at $t$. Position $v-3$ is small, followed by the large value $r-4$ at $v-2$. The remaining interior positions are small apart from $e$. The cut is at $p-2$.
+
+To check the order left by this scan, read the large values in increasing position order. They are $r-5,r-6,\ldots,p+1$, followed by $r-4$. The right scan puts them into positions $r-5,r-6,\ldots,p-1$, skipping $e$. Hence the retained right child, now indexed from $0$ to $H$, has the exact layout
+\[
+ x_t=\begin{cases}
+ r-4 & t=0,\\
+ r-2 & t=z,\\
+ r-3 & t=H,\\
+ p+t & 0<t<z,\\
+ p+t-1 & z<t<H.
+ \end{cases}
+\]
+The formulas include both $p=v$ and $p=v+1$. The requested rank is now $k-p-1$.
+
+\heading{All remaining cuts.}
+At a current last index $J$, both endpoints exceed $p+J-2$, and the key at $z$ exceeds both. Ordinary body positions $1,\ldots,b$ apart from $z$ have values at most $p+b-1$. The tail at $b<t<J$ has value $p+t-1$. These properties hold initially at $J=H$. By \eqref{eq:guard} all subsequent middle positions are in the ordinary body away from $z$. The smaller endpoint becomes pivot. There is exactly one inner exchange, between $z$ and $J-1$. The pivot then swaps with $J-2$. The next endpoints are $p+J-3,p+J-4$ and the exceptional entry is $p+J-2$. This restores the invariant with $J$ reduced by three. The rank condition keeps the target on the left. The three initial costs are $n+2,r+1,r-1$. The next $d$ costs are $v-3i$, $0\le i<d$, proving \eqref{eq:phase}.
+
+\heading{Averaging.}
+For the lower median $k=m$, all shifts in the interval
+\[
+       m+3d+20\le r\le h-10
+\]
+satisfy the conditions for sufficiently large $n$, except possibly for
+$\lfloor2h/3\rfloor-12<r<\lfloor2h/3\rfloor+3d+12$. This follows by substitution, or by the integer lemma \np{plan\_of\_good} in the accompanying formalization. Thus all but $O(D)$ shifts in the upper half are certified. On these shifts \eqref{eq:phase} is $Dr/2+O(n+D^2)$ uniformly. Summing the leading term over that half and dividing by $n^2D$ gives $\int_{1/2}^1 x/2\,dx=3/16$. The excluded terms change the normalized sum by $o(1)$. The upper bound follows from Theorem~\ref{t:main}.
+
+For the quantile, the minimum at $r-1$ exchanges with the first key. The suffix, after subtracting one from its ranks, starts with the $r-2$ smallest ranks in decreasing order. All remaining keys are larger. Use the same proof with length $n-1$, initial block length $r-2$, target $\lfloor(n-1)q\rfloor-1$ and the original budget $D$. Up to $O(D)$ boundary exceptions, the permitted normalized shifts comprise
+\[
+                 \max(1/2,q)<r/n<\min(1,2q).
+\]
+This interval has positive length for every $1/4<q<1$. The two interior guard boundaries together exclude only $O(D)$ additional offsets. This proves the claim.
+\end{proof}
+
+\begin{corollary}[Longer ordinary budgets]\label{c:uncapped}
+If the same median-of-three phase runs for at least $\lfloor(n-1)/64\rfloor$ passes whenever the target remains unresolved, its expected comparison count on uniformly shifted decreasing arrays is $\Theta(n^2)$.
+\end{corollary}
+\begin{proof}
+Replace $D$ by $\lfloor(n-1)/64\rfloor$ in the sufficient conditions. A positive fraction of offsets still qualifies, and all the certified passes cost $\Omega(n)$ each. On distinct inputs every partition removes at least the pivot, giving the quadratic upper bound for the ordinary phase.
+\end{proof}
+
+\heading{Implication for data layout.}
+Reading every offset of a circular buffer holding a monotone sequence once has the same average as sampling a uniform shift. The theorem concerns the physical order passed to selection. A full uniform permutation gives a different cost law.
+
+\section{One swap in two random blocks}\label{s:random}
+Write $b=n-m$, $3\le m\le n/5$. Begin with $b$ lower keys followed by $m$ upper keys. Every lower key is smaller than every upper key. Within the two blocks, the orders are independent uniform permutations. This holds for independent draws from the uniform distributions on $(0,1)$ and $(1,2)$, respectively. Couple the two experiments by swapping entries $0$ and $b$ in the same array.
+
+\begin{theorem}\label{t:random}
+Let $C_0,C_1$ be the key comparison counts before and after the swap, respectively, for the generic selection of any fixed requested rank $3\le k\le\lfloor n/2\rfloor$, or for the floating-point median call. Uniformly in $m,k$,
+\[
+   \EE C_0=\Theta(n),\qquad
+   \EE C_1=\tfrac23 b\log m+O(n).
+\]
+If $m\to\infty$, then
+\[
+  \frac{C_1-\frac23 b\log m}{b\sqrt{(10/27)\log m}}
+       \ \xrightarrow{\ d\ }\ \N(0,1).
+\]
+In particular, for $m=\lfloor n/5\rfloor$, $C_1/(n\log n)\to 8/15$ in probability. The same conclusions hold after a one-position right rotation in place of the swap.
+\end{theorem}
+\noindent The right rotation has the same law as the swap, since it permutes the keys of each group among the same positions. A uniformly random permutation of \emph{all} the keys is a different model.
+\begin{figure}[ht]
+\centering\includegraphics[width=.95\linewidth]{blocks.pdf}\\[-1pt]
+\parbox{.95\linewidth}{\footnotesize \textbf{Figure 1.} Instrumented kernel counts for the median with $m=\lfloor n/5\rfloor$. Both curves use the same samples. The swapped count per key grows with $\log n$.}
+\end{figure}
+
+\subsection{Counting the passes that retain every lower key}
+After the swap, the first key and the last $m-1$ keys are upper keys. The $b$ intervening keys are lower. Ignore the depth cap provisionally and let $X_m$ count passes until fewer than two upper keys remain, with $X_0=X_1=0$.
+
+\begin{lemma}\label{l:transition}
+At a step with $r\ge2$ upper keys, the new number $J$ of upper keys has law
+\[
+ \PP(J=j\mid r)=\frac{2(r-1-j)}{r(r-1)},\qquad 0\le j\le r-2 .
+\]
+When $J\ge1$, the new first key is upper and the remaining $J-1$ upper keys occupy the tail. The retained orders within each class are again independent and uniform.
+\end{lemma}
+\begin{proof}
+The middle key is lower. The pivot is the smaller of the two sampled upper keys, so $J$ is its rank among the upper keys. Exactly $r-1-j$ unordered pairs have smaller rank $j$. The sample preparation only exchanges lower keys in the interior. The left scan passes all $b$ of them. The pivot finishes at index $b+j$. If $j>0$, the final swap puts a surviving upper key first. If $j=0$, the surviving array consists entirely of lower keys.
+
+Conditional on the pivot and on which positions have keys on each side, the operations do not compare two retained upper keys with one another or two lower keys with one another. The smaller sampled upper key is the pivot and the other is discarded. Rearrangement therefore permutes independent uniform orders within the retained classes. This proves the induction.
+\end{proof}
+
+\begin{lemma}\label{l:law}
+For $m\ge3$, $\EE X_m=\frac23 H_m-\frac29$ where $H_m=\sum_{j=1}^m 1/j$. Also $\VV X_m=\frac{10}{27}\log m+O(1)$ and the centered, variance-normalized counts converge in law to a standard normal.
+\end{lemma}
+\begin{proof}
+Set $P_m(z)=\EE z^{X_m}$ and $F(u,z)=\sum_{m\ge0}P_m(z)u^m$. Lemma~\ref{l:transition} gives $m(m-1)P_m=2z\sum_{j=0}^{m-2}(m-1-j)P_j$. Hence $F_{uu}=2zF/(1-u)^2$ with $F(0,z)=F_u(0,z)=1$. Writing $\alpha=(\sqrt{1+8z}-1)/2$, we get
+\[
+ F(u,z)=\frac{\alpha+2}{2\alpha+1}(1-u)^{-\alpha}
+        +\frac{\alpha-1}{2\alpha+1}(1-u)^{\alpha+1}.
+\]
+At $z=1$ the derivative in $z$ is
+$[-2/9-(2/3)\log(1-u)]/(1-u)+(2/9)(1-u)^2$, proving the mean.
+
+For $z$ in a small complex neighborhood of $1$, the binomial coefficient formula and Stirling's estimate give
+\[
+ P_m(z)=\frac{\alpha+2}{(2\alpha+1)\Gamma(\alpha)}
+      m^{\alpha-1}(1+O(m^{-1})).
+\]
+Indeed the second term contributes $O(m^{-\Re\alpha-2})$ uniformly, using the entire reciprocal gamma function. Thus $\log P_m(e^t)=(\alpha(e^t)-1)\log m+g(t)+O(m^{-1})$ with analytic $g$ near zero and uniform error. The first two derivatives of $\alpha(e^t)$ at zero are $2/3$ and $10/27$. Cauchy's estimates justify differentiation. Substituting $t=iu/\sqrt{(10/27)\log m}$ and subtracting the centering term gives log characteristic function $-u^2/2+o(1)$ for every fixed real $u$.
+\end{proof}
+
+\subsection{From pass counts to actual comparisons}
+\begin{proof}[Proof of Theorem~\ref{t:random}]
+First consider the original order. While the active interval contains a tail of upper keys, at least $b-k$ lower keys remain, because at most $k$ keys can be discarded to the left. This exceeds the number of upper keys. Thus the first and middle samples are lower and the last is upper. The pivot is the larger of two uniformly sampled lower keys. If selection continues to the right, the upper tail remains in place. If it continues to the left, all upper keys disappear. In either case, conditional on the pivot rank, the remaining lower keys are in uniform order. Only comparisons to the pivot and comparisons with the upper sentinel determine where they move. With no upper keys, the same argument for the median of three works because the two other sampled keys lie on opposite sides of the pivot.
+
+The argument for the original order requires no randomness in the upper order, provided it is independent of the lower permutation. The same analysis applies to the end of the swapped experiment when zero or one upper key remains. If the single upper key is first, sample preparation moves it to the end, and the other two samples are lower.
+
+In all these cases the expected number of surviving lower keys contracts by a fixed factor for large active sizes. Indeed, with probability bounded below, all sampled lower keys have ranks in the central half of the lower keys. On this event at most three quarters survive, up to rounding. Stop the estimate at a constant size. If $R_i$ is the lower count after $i$ such steps, set to zero upon stopping, then $\EE R_i\le n\rho^i$ for some $\rho<1$. Each active length is at most twice its lower count. Thus the expected cost of these ordinary passes is $O(n)$. With $d$ ordinary passes available, any subsequent fallback costs $O(n\rho^d\log(n+1)+1)$ in expectation. Here the fallback on residual size $s$ costs $O(s\log(s+1))$ by the same size sum as in Theorem~\ref{t:main}, since the ordinary allowance is already exhausted. Taking $d=D$ gives the first assertion, with the lower bound from the first scan.
+
+Now couple the swapped run to $X_m$ until the cap. Write $M_i$ for the number of upper keys before the $i$th uncapped pass, starting with $M_0=m$ and putting it equal to zero after stopping. Since $\EE[J\mid r]=(r-2)/3$, we have $\EE\sum_i M_i\le 3m/2$. Each counted pass costs $b+M_i+2$.
+
+On $X_m\le D/2$ the conditional expected remaining cost is $O(n)$ by the contraction estimate. By Lemma~\ref{l:law}, $D/2-\EE X_m\ge c\log n$ for large $n$, with an absolute $c>0$. Chebyshev's inequality gives $\PP(X_m>D/2)=O(1/\log n)$. On this exceptional event the actual cost is $O(n\log n)$, while Cauchy--Schwarz applied to $X_m-\EE X_m$ gives $\EE[X_m\mathbf{1}_{\{X_m>D/2\}}]=O(1)$. Consequently
+\[
+                          \EE |C_1-bX_m|=O(n).
+\]
+The extra median ranks cost $O(n)$ and do not change this estimate. The mean follows directly. As $b\ge4n/5$, the error divided by $b\sqrt{\log m}$ tends to zero in probability for $m\to\infty$. Lemma~\ref{l:law} proves the stated limit.
+\end{proof}
+
+\heading{An adjacent swap with independent draws.}
+A related example trades uniformity within the lower block for a shorter move. Keep $m=\lfloor n/5\rfloor$ upper keys, each independently uniform on $(3,4)$, at position $1$ and in the last $m-1$ positions. Put a uniform $(1,2)$ key at position $0$. Of the other $b-1$ positions, put exactly $k=\lfloor(n-1)/2\rfloor$ draws from $(0,1)$ in a fixed set that includes the middle position, and take the rest from $(2,3)$. All draws are independent. The first pivot has rank $k$ with probability one. Swap positions $0$ and $1$. The upper keys now follow Lemma~\ref{l:transition}, whose upper-key transition ignores the order of the lower keys. By Lemma~\ref{l:law}, the number of passes retaining all $b$ lower keys is at least $\frac13\log m$ with probability tending to one, even after imposing the cap. Thus this adjacent swap increases the count from $O(n)$ to $\Theta(n\log n)$ with probability tending to one.
+
+
+\begin{corollary}[Two separated classes with Gumbel noise]\label{c:basic}
+Give the first $b$ records weight one and the last $m$ weight $n^{-2}$, with $m$ and $k$ as in Theorem~\ref{t:random}. For generic index selection on the noisy scores, both mean estimates and the normal limit there hold before and after the indicated swap, with the limit applying to the swapped order.
+\end{corollary}
+\begin{proof}
+On the exponential scale the probability that any unit-rate key exceeds $3\log n$ or any slow key is below $3\log n$ is at most $bn^{-3}+3mn^{-2}\log n$. Otherwise all slow keys exceed all fast keys, with independent uniform permutations within each class. The exceptional event has probability $O((\log n)/n)$ and contributes $O(\log^2 n)$ to the mean by Theorem~\ref{t:main}.
+\end{proof}
+\section{Conditional sampling and the weight range}\label{s:range}
+
+\subsection{What remains random after a partition}
+The scale of all rates can be changed by a common factor without changing any comparison. In a pass, the three sampled positions are deterministic given the past. Write $s$ for the current length.
+
+\begin{lemma}[Exposure]\label{l:expose}
+Until the depth cap, condition on the successive pivot values, surviving labels and the comparisons used to rearrange the array. The active values are independent exponentials with their original rates restricted to a common interval $(a,a+h)$, possibly with $h=\infty$. After subtracting $a$ their conditional distribution functions are
+\[
+ F_{\lambda,h}(x)=\frac{1-e^{-\lambda x}}{1-e^{-\lambda h}},\qquad 0<x<h.
+\]
+The label of each active position and the interval endpoints are known under this conditioning.
+\end{lemma}
+\begin{proof}
+Initially take $(a,h)=(0,\infty)$. Reveal the pivot value, which sampled label is the pivot, and the side of each other key. Among the two other sampled keys exactly one is smaller. Their mutual order is already implied by their sides. Every scan comparison involves the pivot, and the swaps are determined by these outcomes. The restrictions on retained values thus factor into one interval condition per label, even if we condition on which side contains the target. This proves independence by induction. The formula follows by integrating the exponential density.
+\end{proof}
+
+We repeatedly use the following cost argument. If, conditionally before a pass, an event has probability at least $c>0$, then the expected sum of active lengths is at most $1/c$ times the expected sum over passes where the event occurs. This follows by multiplying the conditional inequality by the known length and summing. We call the event a success and specify it each time. All arguments charge only the first $D$ passes and use Lemma~\ref{l:charge} for the rest.
+
+\subsection{Upper bound in Theorem~\ref{t:range}}
+Scale rates to $[1,R]$ and set $t=\min(h,1)$. There is a uniform positive probability that all three sampled offsets lie in
+\[
+                          [t/(16R),\,t/2].
+\]
+Indeed $F_{\lambda,h}(t/2)\ge1-e^{-1/2}$ by concavity when $h\le1$ and direct substitution otherwise. Also $F_{\lambda,h}(t/(16R))\le 1/(16(1-e^{-1}))$, by $1-e^{-x}\ge(1-e^{-1})\min(x,1)$.
+
+Given these samples, each unsampled key has probability at least $c_0/R$ of being smaller than the pivot. For $h\le1/R$, both sides instead have probabilities bounded below by constants, since each density is within a factor $e$ of uniform on $(0,h)$. By independence, with probability bounded below at least $c_1s/R$ keys are smaller, and for $h\le1/R$ at least $c_1s$ are on each side. Here and below one can use the elementary bound $\PP(Z<\EE Z/2)\le e^{-\EE Z/8}$ for sums of independent indicators when the mean is large. For bounded means the sample itself supplies one key on each side, by reducing $c_1$. Define success by the sample and these count conditions.
+
+On a successful move to the right, at least $c_1s/R$ ranks are discarded from below. Such passes have total length at most $kR/c_1$. On a successful move to the left with $h>1/R$, the width becomes at most $\min(1,h)/2$. All other moves can only decrease width. There are $O(1+\log R)$ such moves. Successful left moves at smaller widths discard a fixed fraction of the active length and thus cost $O(n)$ altogether. A final equality costs at most $n$. The charging argument and the deterministic cap give the claimed upper bound.
+
+\subsection{A lower bound without complete separation}
+We give a stronger asymptotic form. Whenever $Q=\min(R,n)\to\infty$, one can force
+\begin{equation}\label{eq:robust}
+  \PP\left(C_k\ge (2/3-\gamma)n\log Q\right)\longrightarrow1
+       \qquad(0<\gamma<2/3)
+\end{equation}
+uniformly for all ranks in the stated range. Let
+\[
+ m=\lfloor n/(\log Q)^2\rfloor,\quad b=n-m,\quad
+ A=\lceil n\log Q/Q\rceil,\quad u=4\log Q/Q.
+\]
+Place one slow key at position zero and $m-1$ in the tail, all of rate one. The intervening $b$ keys have rate $Q$. Call a slow key below $u$ or a fast key above $u$ exceptional. The expected counts are at most $mu$ and $nQ^{-4}$. Each is $o(A)$, so with high probability both counts are below $A$. Condition on these counts and the unordered key sets of the two classes. Within each class the initial order is uniform.
+
+Suppose that all moves have been to the left at pivots above $u$. If $r$ slow keys remain and $d$ fast keys have been lost, the last active index is $b+r-d-1$. When both endpoints are slow, the pivot is at least the smaller endpoint, even if a fast middle key becomes the pivot. Let $r'$ denote the number of slow keys strictly below this pivot and $d'$ the total number of fast keys outside the proposed left child. To check that the endpoint property persists, observe that all positions strictly above index $b$ are slow at the start. The sample preparation leaves the larger end sample or a still larger middle key at the last position, and only rearranges the body and first position otherwise. Any scan swap crossing index $b$ moves the larger key to the right. That position ends up beyond the retained interval, because we follow the left side. Hence positions strictly above $b$ that survive are still slow. If the next slow count $r'$ is at least $2A+3$, the pivot is above $u$, at most $A$ fast keys have been lost in total, and the pivot position $b+r'-d'$ exceeds $b+1$. Its final swap gives a slow first key and the last survivor is also slow. The pivot rank exceeds $k$ for large $Q$, as $b-A>n/2$. This proves the invariant, allowing slow keys to move into the body.
+
+For precision about conditional randomness, reveal the class pattern, pivot value and comparison sides after each successful left move. Given the surviving sets, the within-class arrangements remain uniform by the one-surviving-sample argument of Lemma~\ref{l:expose}. One need not condition on any future success. The smaller endpoint rank $J$ among $r$ slow keys satisfies
+\[
+ \PP(J\ge j\mid r)=\frac{(r-j)(r-j-1)}{r(r-1)}
+      \ \ge\ \left(1-\frac{j}{r-1}\right)^2
+       \qquad(0\le j\le r-1).
+\]
+It therefore dominates $\lfloor(r-1)V\rfloor$, where $V$ is the minimum of two independent uniform $(0,1)$ variables. Since $r'\ge J$, the same stochastic bound holds for $r'$. Use a fresh independent uniform quantile to generate $r'$ from its conditional law and the lower bound from its own law. Generate the rest of the revealed history conditionally on $r'$. In particular we never reveal the exact rank of a surviving endpoint. The auxiliary uniforms carry no additional information about how the retained keys are arranged once this history is given. If this lower rank is at least $2A+3$, the proposed move is valid by the preceding paragraph. Thus through any $j$ steps for which the lower bounds remain above that threshold,
+\[
+                r_j\ge m\prod_{i=1}^j V_i-2j
+\]
+with independent copies $V_i$. This stopped comparison uses only the endpoint ranks. No independence of the middle positions is needed.
+
+We have $\EE[-\log V]=3/2$ by integration. Take $j=\lfloor(2/3-\gamma/2)\log Q\rfloor$. Since $\log(m/A)=\log Q-O(\log\log Q)$ and $A\ge\log Q$, the law of large numbers makes the right side larger than $2A+3$ with probability tending to one. It is decreasing in $j$, hence the whole prefix survives. Also $j<D$. Each pass costs at least $b-A=(1-o(1))n$, proving \eqref{eq:robust}.
+
+For bounded $Q$ the first scan suffices for the matching lower bound up to constants. If $k\le n^{1-\eta}$, use $kR\le n$ when $R\le n^\eta$ and the deterministic bound otherwise. This completes Theorem~\ref{t:range}.
+
+\heading{Small aggregate error with two weights.}
+Rescale the last construction to weights $1$ and $Q^{-1}$, with sum $Z=b+m/Q$. Then $\KL(p\|U)\le\log(n/Z)$ and $\KL(U\|p)\le(m/n)\log Q$. Both tend to zero. Even this two-value construction therefore permits superlinear cost with vanishing errors, for every diverging $Q$. The sharper dependence on the errors alone requires more than two levels in our construction.
+\section{A sparse family attaining the lower bounds}\label{s:sparse}
+We next construct inputs attaining all three lower bounds of Theorem~\ref{t:mainKL}. Two ideas matter. First, near the top of the input order, the cost of a few inversions can be bounded deterministically. Second, the exponential waiting times can be placed on geometrically spaced scales. This produces few inversions without prescribing the noise.
+
+\begin{lemma}[Disorder of the upper keys]\label{l:inv}
+In the swapped layout of Section~\ref{s:random}, suppose all $m$ upper keys exceed all $b$ lower keys. Read the upper keys from the left end of the tail to its right end and then read position zero. Let $I$ count inversions of this list. Regardless of the lower-key order, the first
+\[
+          \min\{D,\ \max(0,\lfloor(m-I)/2\rfloor)\}
+\]
+passes retain all $b$ lower keys, whenever $m\le n/5$ and $3\le k\le n/2$.
+\end{lemma}
+\begin{proof}
+Ignore the depth limit until fewer than two upper keys remain. In the list just defined, the last two supply the pivot and the discarded maximum of the pair. Among the preceding keys let $e$ exceed the pivot. The partition discards exactly $2+e$ upper keys. Its swaps inside the preceding list exchange an inverted pair, a key above the pivot to the left of one below it. Each such exchange reduces the inversion count. The preceding list loses no other order information when the final pivot swap brings the last surviving upper key to position zero, since our reading order places that position last. If none survives there is nothing left to count.
+
+The original inversions between the preceding $e$ keys and the pivot are distinct from all inversions internal to the preceding list. The decrease in inversions is therefore at least $e$. Over $t$ passes, $\sum e\le I$ and $m-1\le 2t+I$. Taking the integer ceiling and restoring the cap proves the result.
+\end{proof}
+
+\begin{proposition}[Geometric rates]\label{p:geo}
+Let $m=O(\log n)$, $b=n-m$, and $\ell=\log\log n$. Give $b$ records weight one and the others weights
+\[
+            v_j=(\log n)^{-2}16^{-j},\qquad 1\le j\le m.
+\]
+In the original order put the unit weights first, then $v_m,v_1,\ldots,v_{m-1}$. Swap positions $0,b$ to obtain the expensive order. For all ranks in Theorem~\ref{t:mainKL}, the original expected cost is $\Theta(n)$. If $m\to\infty$, with probability tending to one the swapped order executes at least $\min(D,\lfloor3m/8\rfloor)$ passes of length at least $b$. The normalized probabilities satisfy
+\begin{align}
+ \TV(p,U)&\le m/n,\qquad
+ \KL(p\|U)\le 2m/n,\label{eq:small}\\
+ n\KL(U\|p)&\le 2m\ell+(\log 16)m(m+1)/2.\label{eq:rev}
+\end{align}
+\end{proposition}
+\begin{proof}
+Couple the two orders by assigning the independent noise to the records. The probability that a unit-rate key exceeds $3\log n$ or that any slow key falls below this threshold is at most
+\[
+           n^{-2}+3(\log n)\sum_{j=1}^m v_j
+                  \le n^{-2}+\frac{1}{5\log n}.
+\]
+Otherwise the two classes are separated. In the original layout the lower order is uniform and independent of the upper order, so the contraction argument in Theorem~\ref{t:random} applies. The exceptional contribution is $O(n)$ by the deterministic bound.
+
+In the swapped layout, before conditioning on separation, the inversion count of the list of slow keys is a sum of indicators $I_{ij}$ for $1\le i<j\le m$. The exponential race gives
+\[
+        \PP(I_{ij}=1)=\frac{v_j}{v_i+v_j}\le 16^{-(j-i)},
+        \qquad \EE I\le m/15 .
+\]
+Its variance is $O(m)$. Indicators with disjoint index pairs are independent. For pairs sharing an index, bound the absolute covariance by the product of the square roots of their probabilities. The sum of these square roots over pairs incident to each index is at most $2\sum_{d\ge1}4^{-d}$. Squaring and summing over indices proves the variance estimate. Thus $I\le m/4$ with probability tending to one. Intersect with separation and apply Lemma~\ref{l:inv}.
+
+Finally $b\le Z=\sum_i w_i\le n$. The total probability deficit is supported on at most $m$ entries. Since $\max p_i\le1/Z$, forward entropy is at most $\log(n/Z)\le2m/n$. In the reverse direction, $n\KL(U\|p)=n\log(Z/n)-\sum_i\log w_i$, giving \eqref{eq:rev}.
+\end{proof}
+
+\begin{proof}[Lower bounds in Theorem~\ref{t:mainKL}]
+We first permit an arbitrary exchange. Section~\ref{s:adjacent} proves that an adjacent one suffices. For \eqref{eq:tv} and \eqref{eq:fkl} choose $m=\lfloor c\min(B,\log n)\rfloor$ for a sufficiently small fixed $c>0$. For \eqref{eq:rkl} take $m=\lfloor c\min(B/\ell,\sqrt B,\log n)\rfloor$. The preceding proposition verifies the constraints and gives a constant multiple of $nm$ in expectation for large $m$. For bounded $m$ the first scan on uniform weights gives the required order. All constants can be chosen independently of $k$.
+\end{proof}
+
+\begin{corollary}[The same winners]\label{c:winners}
+For $m=3D$ in Proposition~\ref{p:geo}, the swapped run costs at least $(1-o(1))nD$ with probability tending to one. After mapping indices back to records, the two coupled runs select the same set almost surely. If $k=o(n/\log n)$, the distribution of the ordered first $k$ winners converges in total variation to uniform sampling without replacement.
+\end{corollary}
+\begin{proof}
+The pass bound gives the first assertion. The scores are distinct and unchanged by the permutation of records. The mathematical order of the winners refers to their scores, even though the returned slice need not be sorted. Conditional on avoiding the $m$ exceptional records, the ordered winners are uniform among the remaining records by symmetry. Under either law the chance of hitting any exceptional record is at most $km/(b-k+1)$, by sequential exponential races or uniform draws. Coupling through the common conditional law proves the claim.
+\end{proof}
+
+\section{Upper bounds for aggregate discrepancies}\label{s:upper}
+Write $\lambda_i=np_i$ so that $\sum_i\lambda_i=n$. We call a label regular if $1/2\le\lambda_i\le2$. Other labels are exceptional in this section. The three relevant identities are
+\begin{align*}
+ 2n\TV(p,U)&=\sum_i|\lambda_i-1|,\\
+ n\KL(p\|U)&=\sum_i(\lambda_i\log\lambda_i-\lambda_i+1),\\
+ n\KL(U\|p)&=\sum_i(\lambda_i-1-\log\lambda_i).
+\end{align*}
+Each summand is nonnegative and bounded below by an absolute positive constant off $[1/2,2]$. Each constraint therefore permits at most $O(B)$ exceptional labels. By the deterministic bound it suffices to treat $B\le\log n$ in the first two cases and $B\le(\log n)^2$ in the third.
+
+\begin{lemma}[Exceptional labels]\label{l:ordinary}
+With $M$ exceptional labels, $\EE C_k=O(n(1+M))$.
+\end{lemma}
+\begin{proof}
+We can stop charging when $s\le 4M+100$, as the remaining ordinary lengths sum to $O((M+1)\log n)$, and use Lemma~\ref{l:charge}. Put $t=\min(1,h)$. Require that all regular sampled keys have offsets in $[t/16,t/2]$. This has conditional probability bounded below, by the truncated exponential formula. If the pivot is exceptional, it is removed and we charge at most $n$ to this label. Otherwise the pivot lies in the indicated interval. Each unsampled regular key then has probability bounded below of falling on either side. With probability bounded below a fixed fraction of $s$ is discarded regardless of the branch, using independence as in Section~\ref{s:range}. Define success by the sample condition and either of these outcomes. The lengths of the contracting passes sum to $O(n)$ by telescoping the decreases. There are at most $M$ other successes, proving the bound.
+\end{proof}
+This proves the upper bounds for total variation and forward entropy. For reverse entropy we improve the argument twice. We will only charge passes with
+\[
+                       s\ge L=\lceil n^{9/10}\rceil .
+\]
+All shorter ordinary passes cost $O(L\log n)=O(n)$ in total. The $O((\log n)^2)$ exceptional labels are negligible in number compared with $L$.
+
+\begin{lemma}[The square-root regime]\label{l:sqrt}
+Under the reverse entropy constraint, $\EE C_k=O(n(1+\sqrt B))$.
+\end{lemma}
+\begin{proof}
+Let $q=4+\sqrt B$. At most $O(B/q)$ labels have rates outside $[e^{-q},q]$, since $\lambda-1-\log\lambda\ge c q$ there. Require each of the at most three samples with rate in this range to have offset in
+\[
+              [\,t/(16q),\ \min(h/2,2e^q)\,].
+\]
+The conditional probability is bounded below. For each such sample the lower excluded mass is at most $1/(16(1-e^{-1}))$, the mass above $h/2$ is at most $1/2$, and the mass above $2e^q$ is at most $e^{-2}$ even before truncation.
+
+If the pivot lies outside the rate range, charge the pass to its label. Otherwise, with conditional probability bounded below, at least $c_1s/q$ regular keys lie below it, and when $h\le1$ at least $c_1s$ regular keys lie above it. Indeed, the conditional regular distribution functions at $t/(16q)$ are at least $c_2/q$, and for $h\le1$ the upper half has mass bounded below. Independent counts concentrate since $s/q\to\infty$. Use these alternatives as successes. Right moves and left moves at $h\le1$ have total successful length $O(nq)$ by charging the discarded keys. Successful left moves at $h>1$ first reduce the width to at most $2e^q$ and subsequently halve it, so cost $O(nq)$ as well. Including the exceptional pivots, the total is $O(n(q+B/q))$ in expectation.
+\end{proof}
+\subsection{Why a few moderately exceptional keys cannot control successive samples}
+For small reverse entropy the square-root bound loses a factor. The next lemma uses the exact inward scans. It is the reason for the $\log\log n$ term. Let
+\[
+     H=\sqrt{\log n},\qquad \delta=n^{-1/32}.
+\]
+Call a label moderate if $H^{-1}\le\lambda_i\le H$. This includes every regular label for large $n$.
+
+\begin{lemma}[Next sample]\label{l:boundary}
+Suppose $s\ge L$ and there are $O((\log n)^2)$ exceptional labels. Conditionally on any history as in Lemma~\ref{l:expose}, the probability of the following joint event is $o((\log n)^{-2})$, uniformly in the history.
+\begin{enumerate}
+\item The current ordinary pivot has moderate rate.
+\item The next ordinary pass still has length at least $L$ and samples at least two exceptional labels.
+\end{enumerate}
+\end{lemma}
+
+\begin{proof}
+We give the details since a claim of uniformity of the next three labels would generally be false.
+
+\heading{Regular keys on both sides.}
+For an offset $x$ let $E$ consist of offsets for which some regular rate assigns probability less than $\delta$ to one side of $x$. The truncated exponential laws are stochastically decreasing in their rate, by the monotone density ratio. Thus $E$ is contained in the lower $\delta$-tail of rate $1/2$ and the upper $\delta$-tail of rate $2$, taken in union. A moderate sampled key lands in $E$ with probability $o((\log n)^{-A})$ for every fixed $A$. To see this, put $z=(\log n)/128$. On $0<x\le z$, the ratio of the truncated densities of rates $\lambda$ and $\mu$ is
+\[
+ \frac{\lambda}{\mu}\frac{1-e^{-\mu h}}{1-e^{-\lambda h}}e^{(\mu-\lambda)x}
+ \ \le\ 2H e^{2z}\qquad
+ (H^{-1}\le\lambda\le H,\ 1/2\le\mu\le2).
+\]
+The prefactor is at most $\max(1,\lambda/\mu)$ by concavity. The moderate upper tail beyond $z$ is at most $e^{-z/H}$. Thus $4H e^{2z}\delta+e^{-z/H}$ suffices. Take a union bound over the three sampled positions. This controls the joint event of a moderate pivot and a bad offset without dividing by the probability that the pivot is moderate.
+
+\heading{Binary representation of the scan.}
+Now condition on the three sample values and the preparation swaps, with pivot outside $E$. Index the active interval from $0$ to $s-1$. For $i\ge1$ write $B_i=1$ if position $i$ holds a smaller key than the pivot. Positions $1$ and $s-1$ are fixed sentinels with bits $1$ and $0$. The other indicators are independent, with success probabilities in $[\delta,1-\delta]$ at every regular position. The pivot rank is $r=\sum_{i=1}^{s-1}B_i$. The scan exactly pairs zeroes in $[1,r]$ in increasing order with ones in $[r+1,s-1]$ in decreasing order. The counts agree, and each scan skips precisely the correctly placed entries. After the scan the final swap exchanges positions $0$ and $r$.
+
+We will use two elementary bounds on these bits. Except with probability $2\exp(-2\log^2 n)$, the rank is in a deterministic window of $O(\sqrt n\log n)$ consecutive integers around its conditional mean, by Hoeffding's inequality \cite{hoeffding}. Also the largest point probability of any sum containing $a$ independent regular nonsentinel bits is $O((a\delta)^{-1/2})$. Indeed, for a bit of parameter $p$ the squared modulus of its characteristic function is $1-4p(1-p)\sin^2(t/2)$. Multiplication and Fourier inversion give the estimate by integrating $\exp(-c a\delta t^2)$ on $[-\pi,\pi]$. Additional independent bits cannot increase the bound.
+
+\heading{Endpoints created by the cut.}
+In a retained left child of length $r$, its first and last keys come from scan outputs $r$ and $r-1$ before the final exchange. In the right child its new first key is scan output $r+1$. Its last key can be the old upper sentinel, which we allow to be exceptional.
+
+With probability $1-o((\log n)^{-A})$ for every fixed $A$, every interval of $w=\lceil n^{1/8}\rceil$ bits has at least two zeroes and two ones. There are at most $n$ intervals, each with at least $w/2$ regular nonsentinel bits for large $n$. The failure probability per interval is $O(e^{-c w\delta})$ by binomial domination. On this event, the three scan outputs at $r-1,r,r+1$, when relevant, originate within $w+2$ of $r$. Indeed a one moved from the right into $r$ or $r-1$ has at most one one between the cut and its source. A zero moved into $r+1$ is the last misplaced zero on the left. An unmoved key satisfies the assertion directly. The probability that $r$ is within $w+2$ of any exceptional source is
+\[
+ O\left(\frac{(\log n)^2 w}{\sqrt{L\delta}}\right)
+       =o((\log n)^{-2})
+\]
+by the point probability bound for the whole rank. Source positions are fixed after conditioning on the three sample values.
+
+\heading{The next middle position.}
+The middle index is $j=\lfloor(r-1)/2\rfloor$ for the left child or $j=\lfloor(r+s)/2\rfloor$ for the right child. For a retained length of at least $L$ this index is unaffected by the final exchange. An unmoved exceptional key can occupy it for at most two ranks per branch and source, again negligible by the rank bound.
+
+For a moved exceptional source, fix its position, a candidate rank $r$ in the window, and the branch. Write $i<j'$ for the required matched pair, with one endpoint the exceptional source and the other the specified middle index. Necessarily $i\le r<j'$. The matching rule implies
+\[
+ \sum_{a=1}^{i} B_a+\sum_{a=j'}^{s-1}B_a=i,\qquad
+ \sum_{a=i+1}^{j'-1}B_a=r-i.
+\]
+Indeed the number of left zeroes through $i$ equals the number of right ones from $j'$ onwards. The two sums displayed on the left of these equations use disjoint sets of bits. Each contains at least $L/3$ regular nonsentinel bits for all sufficiently large $n$, since the middle of the retained interval is at distance at least $L/2-O(1)$ from both the cut and the retained outer end. The joint probability for this fixed proposed pair and rank is $O(1/(L\delta))$. We have not conditioned on the actual rank. Summing over the window, both branches and the exceptional sources gives
+\[
+       O\left(\frac{(\log n)^3\sqrt n}{L\delta}\right)
+                       =o((\log n)^{-2}).
+\]
+Only the old upper sentinel could now supply an exceptional key, which is insufficient for the joint event. This proves the lemma.
+\end{proof}
+
+\begin{proof}[Completion of Theorem~\ref{t:mainKL}]
+For a nonmoderate rate, $\lambda-1-\log\lambda\ge c\ell$ for all sufficiently large $n$. Thus there are $O(B/\ell)$ such labels. Among ordinary passes of length at least $L$, the expected number having at least two exceptional samples is at most
+\[
+        1+O(B/\ell)+D\,o((\log n)^{-2}).
+\]
+The first pass contributes one. A preceding nonmoderate pivot consumes one of these labels forever. A preceding moderate pivot is covered by Lemma~\ref{l:boundary}, applied to the joint event. The property of the current sample labels is known before revealing their values.
+
+For all other long passes, at least two samples are regular. With probability bounded below these two land in $[t/16,t/2]$, forcing their median with the third key into the same interval. A fixed fraction of the remaining regular keys then falls on each side with probability bounded below. Successful lengths telescope as in Lemma~\ref{l:ordinary}. Charging at most $n$ per pass with two exceptional samples yields $O(n(1+B/\ell))$. Combining this, Lemma~\ref{l:sqrt}, the deterministic cap and the sparse construction proves \eqref{eq:rkl}. The two other assertions were proved in Sections~\ref{s:sparse} and~\ref{s:upper}.
+\end{proof}
+\section{An adjacent exchange and public quantiles}\label{s:adjacent}
+
+Moving a record by one place can increase the expected cost from $\Theta(n)$ to $\Theta(n\log n)$. This remains true for a quantile that first scans for the minimum. The next lemma explains why a single upper key inside the lower block rarely changes the cheap run.
+
+\begin{lemma}[One misplaced key]\label{l:stray}
+Fix $0<\eta<1$ and let $3\le k\le (1-\eta)n$. Let $m\ge2$ with $m=O(\log n)$, and suppose all $m$ upper keys exceed all the other keys. Place one upper key at position $1$ and the others in the last $m-1$ positions. If the lower keys are in uniform random order independently of the upper order, the generic selection cost has expectation $O_\eta(n)$.
+\end{lemma}
+\begin{proof}
+Call the isolated upper key the marked key. Follow ordinary passes until the marked key is sampled, the algorithm goes left, or selection terminates. Before each such pass there are $a\ge n-m-k=\Omega_\eta(n)$ lower keys, a tail of $m-1$ upper keys and the marked key in the body. The lower keys remain in uniform order conditional on the class positions and past partition outcomes, by the argument of Lemma~\ref{l:transition}.
+
+Until the marked key is sampled, the pivot is the larger of two uniform lower keys. On a left move only uniformly ordered lower keys remain. On a right move the tail stays fixed and the marked key is still in the body. Conditional on the history, the pivot rank $r$ has point probabilities $2r/(a(a-1))$, $1\le r<a$. The sample preparation puts the smaller sample at index $1$. Write $i$ for the position of the marked key after preparation. It is fixed before the rank is revealed, since the only possible change is the exchange of position $1$ with the old middle.
+
+We bound the joint probability of a right move that puts the marked key in the next sample. Its next first and middle positions in current coordinates are $r+1$ and $j=\lfloor(r+s)/2\rfloor$, with $s$ the active length. The upper sentinel never moves. An unmoved mark hits either position for at most three ranks, an event of probability $O_\eta(1/n)$. If moved, it is a zero at $i\le r$ in the notation of Lemma~\ref{l:boundary}. Conditional on $r$, the $r-1$ smaller keys other than the lower sentinel occupy a uniform subset of the $a-2$ nonsampled lower positions. A right move leaves $\Omega_\eta(n)$ larger lower keys.
+
+For the mark to reach $r+1$, all bits in $(i,r]$ must be ones by the matching rule. Ranks within $\lceil\log^2 n\rceil$ of $i$ have total probability $O_\eta(\log^2 n/n)$. Otherwise the conditional probability of so many consecutive ones is at most $(1-c_\eta)^{\log^2 n}$ by sampling without replacement.
+
+For the mark to reach $j$, the number of ones in $(i,j)$ must equal $r-i$. There are $\Omega_\eta(n)$ nonsampled lower positions both inside and outside that interval, since $j-r$ and $s-j$ are both of order $n$ and only $O(\log n)$ keys are upper. Ranks below $\sqrt n$ contribute $O_\eta(n^{-1/2})$. For all other ranks the conditional probability of this particular count is $O_\eta(n^{-1/4})$. Indeed, put $N=a-2$ and $p=(r-1)/N$. Realize the subset by independent Bernoulli bits of parameter $p$ conditioned on total $r-1$. The two independent binomial counts have maximum point mass $O_\eta((Np(1-p))^{-1/2})$ each. The probability of the conditioning total is at least $c(Np(1-p))^{-1/2}$ by Stirling's bounds at the mean. Dividing the product by this probability proves the estimate, as $Np(1-p)=\Omega_\eta(\sqrt n)$.
+
+There are at most $D$ opportunities for the mark to enter a sample. Their total probability is $O_\eta(D n^{-1/4})$, so even charging the full deterministic bound on this event contributes $o(n)$. Up to stopping, the expected sum of lengths is $O_\eta(n)$ by the central-half contraction argument of Theorem~\ref{t:random}. This argument applies to the stopped process, with the length set to zero on stopping, and continues in a pure lower interval after a left move. Lemma~\ref{l:charge} completes the proof.
+\end{proof}
+
+\begin{theorem}[Adjacent exchange and public functions]\label{t:adjacent}
+For any fixed $0<\eta<1$, the three estimates of Theorem~\ref{t:mainKL} hold throughout $3\le k\le(1-\eta)n$, with constants allowed to depend on $\eta$. They also hold for the number of kernel comparisons in the floating-point median and default quantile or percentile calls of Theorem~\ref{t:main} on the scores $Y_i$, at any fixed interior quantile. In each case one can realize the lower order of growth by exchanging two adjacent records in an order having linear expected cost. In the full slowdown construction of Corollary~\ref{c:winners}, the expensive run still costs at least $(1-o(1))nD$ with probability tending to one.
+\end{theorem}
+
+\begin{proof}
+The single-rank discrepancy upper bounds never used $k\le n/2$. The special median ranks cost an additional $O(n)$. For a quantile the preliminary minimum scan exchanges the minimum with position zero. Conditional on the identity and exponential time of this minimum, all other times, after subtracting the common minimum, are again independent exponentials of their original rates. The positions are fixed given that identity. Apply the upper-bound proofs to the remaining $n-1$ labels, keeping $\lambda_i=np_i$ and the original $D$. Every sum of nonnegative discrepancy contributions used there can only decrease on deleting one label. The length cutoffs, concentration estimates and cost bounds thus hold with the original $n$. The other interpolation neighbor and maximum cost $O(n)$.
+
+For the lower bounds take the geometric rates of Proposition~\ref{p:geo}. Place $v_m$ at position $1$, and $v_1,\ldots,v_{m-1}$ in that order in the tail. Exchange positions $0,1$. In the quantile and percentile cases place $v_m$ at position $2$ instead and exchange positions $1,2$. On the separation event the preliminary minimum is a unit-rate key. After it is put at zero, the remaining unit-rate keys are uniformly permuted in the available positions, by symmetry, independently of the upper order. In each case the active array now has the layout of Lemma~\ref{l:stray} before the exchange, and exactly the expensive layout of Proposition~\ref{p:geo} after it. For the suffix its length is $n-1$ and the depth cap is still $D$. The inversion proof only needs the requested rank to be below the body length, which holds for all these ranks for large $n$. The failure of separation contributes $O(n)$ to the cheap expectation as before. Taking $m$ as in the lower bounds of Theorem~\ref{t:mainKL}, or using uniform weights in the bounded regime, gives all the assertions.
+\end{proof}
+\section{Numerical checks and reproducibility}\label{s:exp}
+The asymptotic proofs use exact comparisons. We compiled contiguous extracts of the generic NumPy 1.24.2 and 2.3.5 kernels with a counting comparator, preserving the depth limit, pivot stack, inner scans and recursive calls. These extracts differ only in formatting and a comment. We measured calls to the key comparator, excluding memory copies, averaging, NaN handling outside the kernel and index arithmetic. We used Python 3.12.16, NumPy 2.3.5 and GCC 14.2.0 on 64-bit Linux. The code archive contains the source identifiers, build harness, checks, seeds and full tables.
+
+\heading{The two medians and random rotations.}
+Table~\ref{tab:plain} uses the full kernel calls, including the fallback and remaining ranks. The two left columns use the same decreasing values. The last two average over every cyclic shift. At $16{,}384$ records, $8{,}055$ of the $16{,}384$ descending shifts satisfy \eqref{eq:entry}--\eqref{eq:guard}. The exact average count in that column is $8.4531$ per record. The unshifted call uses $2.0001$.
+
+\begin{table}[ht]
+\centering\small
+\caption{Mean comparisons per key. The rotated columns average over all offsets.}
+\label{tab:plain}
+\begin{tabular}{@{}r rr rr@{}}
+\toprule
+&\multicolumn{2}{c}{Decreasing, unshifted}&\multicolumn{2}{c}{Median, random shift}\\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}
+$n$ & Median & Quantile at $0.5$ & Increasing & Decreasing\\
+\midrule
+256 &2.01&20.50&3.99&4.91\\
+512 &2.00&23.44&4.27&5.69\\
+1,024 &2.00&26.14&4.50&6.38\\
+4,096 &2.00&31.16&4.87&7.51\\
+65,536 &2.00&40.68&\multicolumn{2}{c}{\emph{not enumerated}}\\
+1,048,576 &2.00&49.93&\multicolumn{2}{c}{\emph{not enumerated}}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For a more direct test of the proofs we built a second copy of the extracted kernel with a return immediately before the first fallback. All $4{,}710$ decreasing quantile prefixes agreed with \eqref{eq:reverse}. For rotations we checked $3{,}982$ increasing prefixes and $44{,}294$ decreasing prefixes. Repeating the latter after permuting the entire higher-valued suffix preserved the predicted count in every case. An additional $44{,}100$ and $731$ checks used preliminary minimum scans for the 50th and 95th percentiles. In $1{,}238$ further tests we independently shuffled the interior of an otherwise decreasing array, keeping $2D+4$ keys fixed at each end. All counts agreed.
+
+\heading{Wall-clock check.}
+We separately ran unmodified NumPy~2.3.5 on one-dimensional contiguous \np{float64} arrays of length $2^{20}$. After three warm-ups we measured 31 trials with randomized call order, timing only the public call. On decreasing data the median elapsed times were $3.33$ ms for \np{median} and $74.69$ ms for \np{quantile} at $0.5$. On shuffled data they were $13.73$ ms and $17.00$ ms. On the ascending array shifted right by one, \np{median} took $38.99$ ms, compared with $4.43$ ms on the unshifted array. Machine load, copying and vectorization affect these timings. The proofs and the exact comparisons are independent of these measurements.
+
+\heading{Rotations and paired experiments.}
+At $n=2^{20}$ the ordinary median path on ascending data took $2{,}097{,}151$ comparisons. Moving the last value to the front gave $47{,}611{,}896$. Formula~\eqref{eq:prefix} accounts for $41{,}941{,}560$ before fallback. The rotated default 50th percentile path took $48{,}756{,}250$. Direct comparison with native multi-rank value and index partitions gave the same complete layouts on 318 random and rotated inputs. We separately checked 480 adjacent-swap pairs of odd and even lengths.
+
+\begin{table}[ht]
+\centering\small
+\caption{Comparisons per key on a rotation and on random blocks.}\label{tab:old}
+\begin{tabular}{r r rr rr}
+\toprule
+ & &\multicolumn{2}{c}{Uniform blocks}&\multicolumn{2}{c}{Gumbel scores}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+$n$ & Rotation & Original & Swapped & Original & Swapped\\
+\midrule
+256         &19.40&2.95&4.89&2.57&4.66\\
+4,096       &29.09&2.95&6.40&2.61&6.20\\
+65,536      &37.48&2.97&7.84&2.60&7.89\\
+1,048,576   &45.41&2.91&9.35&2.62&9.14\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The rotation and uniform columns of Table~\ref{tab:old} use the 2.3.5 median path. Gumbel columns use the 1.24.2 generic index path at $k=n/2$ and weights $1,n^{-2}$. Random columns average 128 paired draws per size with $m=\lfloor n/5\rfloor$. Standard errors for swapped means are below 0.18 comparisons per element.
+
+\begin{table}[ht]
+\centering\small
+\caption{Geometric weights, with $m=3D$ exceptional records.}\label{tab:geo}
+\begin{tabular}{rrr rr rr}
+\toprule
+ &&&\multicolumn{2}{c}{Top three}&\multicolumn{2}{c}{Median}\\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+$n$ & $m$ & $\TV(p,U)$ & Original & Swapped & Original & Swapped\\
+\midrule
+1,024&60&0.058592&2.21&25.06&3.18&25.16\\
+4,096&72&0.017578&2.32&29.51&3.21&29.63\\
+16,384&84&0.005127&2.32&33.64&3.18&33.79\\
+65,536&96&0.001465&2.42&37.71&3.22&37.84\\
+262,144&108&0.000412&2.34&41.73&3.30&41.90\\
+1,048,576&120&0.000114&2.34&45.76&3.21&45.91\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:geo} uses the same noisy records in both orders, with 64 pairs per row. The top-three columns count generic index selection at rank $3$, and the median columns use the floating-point median path on the same perturbed scores. The top three identities agreed after undoing the permutation in all 384 pairs. At the largest size the swapped standard errors were 0.0174 and 0.0184 comparisons per key, respectively. The smallest weight was about $1.7\times10^{-147}$, so these data concern a large dynamic range. We generate the scores using log weights. Comparison ratios need not equal elapsed-time ratios.
+
+\heading{Exchanging neighbors.}
+We repeated the geometric experiment with the adjacent positions of Theorem~\ref{t:adjacent} in 64 new pairs per size. At $2^{20}$ records, mean comparisons per key rose from $2.39$ to $45.74$ for the top three, from $3.10$ to $45.89$ for the median, and from $2.96$ to $46.94$ for the 95th percentile. The latter used positions $1,2$ to account for the minimum scan. Each pair preserved its answers. The archive includes all six sizes.
+
+\heading{Moderate weights.}
+Table~\ref{tab:range} uses $n=262{,}144$, $m=\lfloor n/5\rfloor$ and weights $1/R$ at position $1$ and in the last $m-1$ positions, with weight one elsewhere. We exchanged positions $0,1$ and reused the same 128 independent noise vectors across rows and within pairs. Parentheses give standard errors of paired differences. The laws agree at $R=1$. At $R=16$ top-three selection used about $43\%$ more comparisons after the swap. Fixed $R$ still gives linear expected cost by Theorem~\ref{t:range}.
+
+\begin{table}[ht]
+\centering\small
+\caption{Two weight levels. Mean comparisons per key and paired errors.}\label{tab:range}
+\begin{tabular}{@{}r rrr rrr@{}}
+\toprule
+&\multicolumn{3}{c}{Top three}&\multicolumn{3}{c}{Median}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+$R$ & Original & Swapped & SE & Original & Swapped & SE\\
+\midrule
+1 & 2.06&1.98&(0.052)&3.09&3.14&(0.061)\\
+2 & 2.11&2.27&(0.063)&3.09&3.13&(0.064)\\
+4 & 2.17&2.42&(0.058)&3.08&3.30&(0.057)\\
+8 & 2.18&2.76&(0.072)&3.09&3.36&(0.066)\\
+16& 2.11&3.01&(0.079)&3.06&3.68&(0.090)\\
+64& 2.17&3.61&(0.088)&3.09&4.12&(0.094)\\
+256&2.14&4.38&(0.105)&2.98&4.98&(0.106)\\
+1,024&2.12&5.00&(0.115)&3.05&5.63&(0.107)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\heading{Finite checks.}
+We verified the pass-count law on all $46{,}232$ permutations for $2\le m\le8$ and the inversion inequality on all $409{,}112$ for $2\le m\le9$. We checked the matching, sum identities and endpoints on all $65{,}532$ binary scan patterns of lengths $5$ to $18$, and the stochastic rank inequality for counts $2$ to $399$. For overlapping classes we tested all $645{,}120$ assignments of eight ranks and four body labels with slow endpoints and tail.
+
+\section{Formalization and its scope}\label{s:formal}
+The accompanying \href{https://github.com/vltanh/lean4-numpy-introselect}{Lean~4 project} uses Lean 4.19.0 and its standard library. The model represents the active input by a function on natural-number indices. Its \np{prepare} function performs the three conditional comparisons and the sentinel exchange. The function \np{scan} advances the left pointer with one comparison at a time, searches from the right and charges the distance actually traversed. The resulting cut determines the recursive branch in \np{work}. Fuel makes the executable functions total. In the certified traces the pointer bounds show that the fuel suffices. In particular, no premise specifies the desired cuts or shrinkage rate.
+
+\heading{Same input.}
+The theorem \np{descending\_quantile} includes an executable minimum-index scan and counts its comparisons. The companion \np{descending\_median} computes the first median rank cost for both parities. Their common consequence \np{median\_vs\_quantile} states that, for all $n\ge4096$, the first median rank costs at most $2n$, while the quantile prefix for the same middle rank costs at least $n\lfloor\log_2 n\rfloor$. The interpolation index is an integer in the model.
+
+\heading{Offsets.}
+Theorem \np{exact\_rotation} proves the increasing full-depth identity. Theorem \np{descending\_exact} takes a decreasing prefix of the smallest ranks with an arbitrary larger suffix. It verifies the three initial partitions, the subsequent invariant and the exact costs. Let $W_r$ be ordinary median work on a descending array shifted by $r$ and let $D=2\lfloor\log_2 n\rfloor$. Theorem \np{uniform\_descending} proves the finite inequalities
+\[
+ \lfloor n/3\rfloor D\lfloor n/6\rfloor
+     \ \le\ \sum_{r=0}^{n-1}W_r \ \le\ nD(2n+2)
+                 \qquad (n\ge4096).
+\]
+The stronger count of qualifying offsets follows in \np{phase\_lower} from the explicit two intervals. Theorem \np{long\_budget} treats a linear budget.
+
+\heading{Complete costs.}
+A separate inductive model \np{Run} checks the recurrence for the upper bound. Each fresh call has at most $Us$ ordinary work on size $s$. A fallback split at size $s$ costs at most $Us$ locally, with a fresh pivot call of size at most $s/5$ and a retained child at most $3s/4$. This latter relaxation of $0.7s+O(1)$ holds above a fixed cutoff, with smaller cases charged locally. The coefficients $30$ for fresh calls and $29$ for fallback give the induction since $1+30/5+29(3/4)\le29$. Theorem \np{full\_average} applies to any complete cost satisfying this model and dominating the proved prefix. One may take $U=O(1+D)$ here and constant $U$ for the cumulative-work policy below.
+
+\heading{Boundary of the verification.}
+The formal proofs cover the counted ordinary phase and a separate cost recurrence. The correspondence to C++, NumPy dispatch, later ranks, the split hypotheses for the actual fallback, the sharper asymptotic constants, and the probability arguments for noisy weights are mathematical arguments in this paper. We do not claim a verified compiler translation or a formal development of the Gumbel analysis. The axiom audit checks eleven named results and permits only the standard Lean axioms of propositional extensionality, choice and quotient soundness.
+
+\clearpage
+\section{Remedies, limitations and open problems}\label{s:end}
+\heading{Expected-time remedy.}
+Shuffle distinct scores uniformly and map indices back. Conditional on each pivot, the remaining permutation stays uniform by the argument in Section~\ref{s:random}. Each pass contracts by a fixed fraction with probability bounded below, giving linear expected cost by Lemma~\ref{l:charge}. Shuffling adds data movement and requires a random stream.
+
+\heading{Worst-case remedy.}
+Use Musser's cumulative work test. At each fresh call of size $s$, give ordinary passes a budget of $A s$ scanned positions for a fixed $A>0$. Switch permanently in that call before the next pass would exceed its allowance. Use three-way partitioning in the deterministic fallback to discard all copies of the pivot. The grouping argument then bounds each surviving child by $0.7s+O(1)$ even with ties, since there are at least $0.3s-O(1)$ keys weakly on either side. Fresh recursive calls to find group-median pivots receive their own budgets. The size sum in Theorem~\ref{t:main} gives $O(s)$ nonrecursive work and at most $(2/3)s+O(\log s)$ total child length, so induction yields linear cost. This guarantee concerns the modified algorithm.
+
+\heading{Choosing a public function.}
+When the data are already known to be sorted, a central element or its two neighbors can be read directly. For an unsorted array the library has to determine their ranks. In the second situation, the combination of minimum selection and subsequent pivot choice can be costly even if the data happen to be sorted. On a decreasing array, the pair of calls in Theorem~\ref{t:edge} illustrates that a change in the list of requested ranks alone can change the complexity. The median function has its own bad orders, including the shifts of Theorem~\ref{t:phase}. Its advantage on one input family gives no universal speed guarantee.
+
+\heading{Implications for testing.}
+A regression suite can use three inexpensive families. A one-place rotation of increasing keys tests slow progress in one direction. Decreasing keys and a preliminary minimum test alternating cuts. A sweep of cyclic shifts of decreasing data checks how often the same behavior arises after more complicated exchanges. These tests require no search for a bad permutation. Logging the sum of partition lengths separately from the time in the fallback can distinguish a late switch from an expensive fallback. A change in a machine-specific timing alone cannot make that distinction.
+
+\heading{Scope.}
+We assume scalable indices and distinct keys. Rounding can create ties. These bounds concern the specified generic kernels and do not predict corpus-specific timings.
+
+\heading{Open problems.}
+Is the $\Omega(n\log\log n)$ bound sharp for random rotations of increasing inputs? Can one remove the $kR$ term in the range upper bound for ranks proportional to $n$? What is the exact leading constant for uniformly shifted decreasing input? How does it depend on the requested rank, especially at and below one quarter? What are the sharp leading constants in the entropy estimates? Which other rearrangements, including vectorized partition schemes, permit a next-sample estimate like Lemma~\ref{l:boundary}?
+
+\clearpage
+\begin{thebibliography}{99}\small
+\bibitem{alex} A. Alexandrescu, \href{https://doi.org/10.4230/LIPIcs.SEA.2017.24}{Fast deterministic selection}, 16th International Symposium on Experimental Algorithms, LIPIcs \textbf{75} (2017), 24:1--24:19.
+\bibitem{bm} J. L. Bentley and M. D. McIlroy, \href{https://gallium.inria.fr/~maranget/X/421/09/bentley93engineering.pdf}{Engineering a sort function}, Software: Practice and Experience \textbf{23} (1993), 1249--1265.
+\bibitem{bfprt} M. Blum, R. W. Floyd, V. Pratt, R. L. Rivest and R. E. Tarjan, \href{https://doi.org/10.1016/S0022-0000(73)80033-9}{Time bounds for selection}, J. Comput. System Sci. \textbf{7} (1973), 448--461.
+\bibitem{es} P. S. Efraimidis and P. G. Spirakis, \href{https://doi.org/10.1016/j.ipl.2005.11.003}{Weighted random sampling with a reservoir}, Inform. Process. Lett. \textbf{97} (2006), 181--185.
+\bibitem{fr} R. W. Floyd and R. L. Rivest, \href{https://people.csail.mit.edu/rivest/pubs/FR75a.pdf}{Expected time bounds for selection}, Commun. ACM \textbf{18} (1975), 165--172.
+\bibitem{fouz} M. Fouz, M. Kufleitner, B. Manthey and N. Zeini Jahromi, \href{https://doi.org/10.1007/s00453-011-9490-9}{On smoothed analysis of Quicksort and Hoare's Find}, Algorithmica \textbf{62} (2012), 879--905.
+\bibitem{harris} C. R. Harris et al., \href{https://doi.org/10.1038/s41586-020-2649-2}{Array programming with NumPy}, Nature \textbf{585} (2020), 357--362.
+\bibitem{hoare} C. A. R. Hoare, \href{https://courses.cs.vt.edu/~cs3114/Summer17/Notes/Supplemental/p321-hoare.pdf}{Algorithms 63--65, Partition, Quicksort, Find}, Commun. ACM \textbf{4} (1961), 321--322.
+\bibitem{hoeffding} W. Hoeffding, \href{https://doi.org/10.1080/01621459.1963.10500830}{Probability inequalities for sums of bounded random variables}, J. Amer. Statist. Assoc. \textbf{58} (1963), 13--30.
+\bibitem{hwang} H.-K. Hwang, \href{https://doi.org/10.1006/eujc.1997.0179}{On convergence rates in the central limit theorems for combinatorial structures}, European J. Combin. \textbf{19} (1998), 329--343.
+\bibitem{kiwielpart} K. C. Kiwiel, \href{https://arxiv.org/abs/cs/0312054}{Partitioning schemes for quicksort and quickselect}, Research Report RB/68/2003, Systems Research Institute, Polish Academy of Sciences (2003).
+\bibitem{kiwielrandom} K. C. Kiwiel, \href{https://arxiv.org/abs/cs/0402005}{Improved randomized selection}, arXiv:cs/0402005 (2004).
+\bibitem{kpm} P. Kirschenhofer, H. Prodinger and C. Mart\'inez, \href{https://www.cs.upc.edu/~conrado/research/papers/rsa-kpm97.pdf}{Analysis of Hoare's FIND algorithm with median-of-three partition}, Random Structures Algorithms \textbf{10} (1997), 143--156.
+\bibitem{kool} W. Kool, H. van Hoof and M. Welling, \href{https://proceedings.mlr.press/v97/kool19a.html}{Stochastic beams and where to find them: The Gumbel-top-$k$ trick for sampling sequences without replacement}, Proc. Mach. Learn. Res. \textbf{97} (2019), 3499--3508.
+\bibitem{lilly} B. Lilly, \href{https://cs.stackexchange.com/a/92070}{Answer on worst cases for median-of-three quicksort}, Computer Science Stack Exchange, May 18, 2018.
+\bibitem{maddison} C. J. Maddison, \href{https://arxiv.org/abs/1602.05986}{A Poisson process model for Monte Carlo}, arXiv:1602.05986 (2016).
+\bibitem{mr} C. Mart\'inez and S. Roura, \href{https://doi.org/10.1137/S0097539700382108}{Optimal sampling strategies in Quicksort and Quickselect}, SIAM J. Comput. \textbf{31} (2001), 683--705.
+\bibitem{musser} D. R. Musser, \href{https://webpages.charlotte.edu/rbunescu/courses/ou/cs4040/introsort.pdf}{Introspective sorting and selection algorithms}, Software: Practice and Experience \textbf{27} (1997), 983--993.
+\bibitem{npdocs} NumPy Developers, \href{https://numpy.org/doc/stable/release/1.8.0-notes.html}{NumPy 1.8.0 release notes}, new functions partition and argpartition, and \href{https://numpy.org/doc/2.3/reference/generated/numpy.partition.html}{NumPy 2.3 reference, numpy.partition}, Notes. Versioned source links appear in Section~\ref{s:kernel}.
+\bibitem{ticket} bpleshakov, NumPy \href{https://github.com/numpy/numpy/issues/22186}{issue 22186}, and Kaushik-Iyer, \href{https://github.com/numpy/numpy/pull/22202}{pull request 22202}, August--September 2022.
+\bibitem{valois} J. D. Valois, \href{https://dblp.org/rec/journals/spe/Valois00}{Introspective sorting and selection revisited}, Software: Practice and Experience \textbf{30} (2000), 617--638.
+\bibitem{xie} S. M. Xie, S. Santurkar, T. Ma and P. Liang, \href{https://proceedings.neurips.cc/paper_files/paper/2023/file/6b9aa8f418bde2840d5f4ab7a02f663b-Paper-Conference.pdf\#page=22}{Data selection for language models via importance resampling}, Advances in Neural Information Processing Systems \textbf{36} (2023), p.~22, implementation of importance resampling.
+\end{thebibliography}
+\end{document}
