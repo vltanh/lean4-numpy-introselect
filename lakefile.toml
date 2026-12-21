@@ -1,6 +1,11 @@
 name = "numpy-introselect"
 version = "0.1.0"
-defaultTargets = ["Introselect"]
+keywords = ["math"]
+defaultTargets = ["Introselect", "Palomar"]
 
 [[lean_lib]]
 name = "Introselect"
+
+[[lean_lib]]
+name = "Palomar"
+roots = ["Palomar.Challenge", "Palomar.Solution"]

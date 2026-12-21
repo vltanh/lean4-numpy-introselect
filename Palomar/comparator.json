@@ -1,0 +1,32 @@
+{
+  "challenge_module": "Palomar.Challenge",
+  "solution_module": "Palomar.Solution",
+  "theorem_names": [
+    "IntroselectChallenge.descending_median",
+    "IntroselectChallenge.descending_quantile",
+    "IntroselectChallenge.median_vs_quantile",
+    "IntroselectChallenge.rotation_run",
+    "IntroselectChallenge.rotation_prefix",
+    "IntroselectChallenge.exact_rotation",
+    "IntroselectChallenge.descending_exact",
+    "IntroselectChallenge.descending_rotation",
+    "IntroselectChallenge.descending_formula",
+    "IntroselectChallenge.plan_of_good",
+    "IntroselectChallenge.median_cost_good",
+    "IntroselectChallenge.good_count",
+    "IntroselectChallenge.phase_lower",
+    "IntroselectChallenge.work_cap",
+    "IntroselectChallenge.phase_upper",
+    "IntroselectChallenge.uniform_descending",
+    "IntroselectChallenge.long_budget",
+    "IntroselectChallenge.run_upper",
+    "IntroselectChallenge.full_average"
+  ],
+  "definition_names": [],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ],
+  "enable_nanoda": true
+}

@@ -1,58 +1,103 @@
-# When is NumPy selection linear?
+# When is NumPy selection linear? Medians, quantiles and random cyclic shifts in Lean 4
 
-[Read the 25-page paper](paper/numpy_introselect_ams.pdf) · [LaTeX](paper/numpy_introselect_ams.tex) · [Lean results](Audit.lean) · [Experiments](experiments/README.md)
+[![Lean Action CI](https://github.com/vltanh/lean4-numpy-introselect/actions/workflows/lean.yml/badge.svg?branch=main)](https://github.com/vltanh/lean4-numpy-introselect/actions/workflows/lean.yml?query=branch%3Amain)
 
-Two standard NumPy calls give the same median on decreasing data. Their comparison counts grow at different rates.
+On decreasing data, `np.median(x)` and `np.quantile(x, 0.5)` return the same middle value. The generic NumPy kernel uses $\Theta(n)$ comparisons for the direct median and $\Theta(n\log n)$ for the interpolated quantile. The difference begins with the quantile's request for the minimum. Moving it to the front changes which keys the next partition samples.
 
 ```python
 import numpy as np
+
 x = np.arange(2**20, dtype=np.float64)[::-1].copy()
 assert np.median(x) == np.quantile(x, 0.5) == 524287.5
 ```
 
-| Default call | Kernel comparisons on this input | Asymptotic count on decreasing input |
-|---|---:|---:|
-| `np.median(x)` | 2,097,154 | Θ(n) |
-| `np.quantile(x, 0.5)` | 52,354,665 | Θ(n log n) |
-| `np.percentile(x, 95)` | 49,181,258 | Θ(n log n) |
+[Manuscript (PDF)](docs/paper/main.pdf) · [LaTeX source](docs/paper/main.tex) · [Results by section](docs/results.md) · [Reproduction guide](experiments/README.md)
 
-The quantile first selects the minimum. On this input that exchange makes the following pivots alternate between the second largest and the second smallest remaining keys. Each pass removes only two keys. With D = 2⌊log₂ n⌋, the minimum and the first D passes cost exactly n − 1 + D(n + 2 − D). The direct median immediately selects a central pivot.
+![Comparisons per key on decreasing arrays. The direct median stays near two. At length 2²⁰ the quantile reaches 49.93, including 41.00 through the depth limit.](docs/figures/decreasing.svg)
 
-## A random starting position still gives a superlinear average
+*At $2^{20}$ keys, the [instrumented NumPy 2.3.5 kernel](experiments/decreasing.csv) used 2,097,154 comparisons for the median and 52,354,665 for the quantile. The dashed line counts the minimum scan and sampled partitions through the depth limit. They account for 42,990,095 of the quantile comparisons.*
 
-Start with a decreasing array, shift it by a uniformly random offset, and compute the median. The expected cost is **Θ(n log n)**. At least n/2 − O(log n) shifts force this much work. This distribution has only n possible orders. A uniformly shuffled input gives a different distribution. With an increasing array the proof gives an Ω(n log log n) lower bound for uniform shifts.
+## Definitions
 
-The paper also analyzes independent Gumbel perturbations. It gives sharp worst-order bounds under total variation and both directions of relative entropy, and an adjacent-exchange construction. These results are separate from the decreasing-array example.
+The [selection model](Introselect/Defs.lean) uses distinct ranks from zero through $h=n-1$. A pass samples the first, lower middle and last positions, moves the pivot and sentinels into place, then scans inward. The cut determines which side survives. The ordinary phase has allowance
 
-## What is proved
+$$
+D=2\lfloor\log_2 n\rfloor.
+$$
 
-The target is the generic selection kernel on distinct keys, with scalable indices. The code comparisons include the actual searches and swaps in the ordinary pivot phase. The manuscript traces the paths taken on one-dimensional finite float64 arrays. We ran NumPy 2.3.5, checked versioned source for 2.5.4, and included the 1.24.2 generic index path for the sampling experiments. The statements exclude specialized single-rank SIMD paths. Correctness of the returned values is unaffected.
+The function `work` counts key comparisons for a single target through this cap. The median targets $m=\lfloor h/2\rfloor$. The default quantile at 0.5 first pays $n-1$ comparisons for the minimum, then seeks rank $m-1$ in the remaining suffix. Its prefix costs exactly $n-1+D(n+2-D)$ under the [rank and length conditions](docs/results.md#decreasing-input).
 
-[NumPy's manual](https://numpy.org/doc/2.3/reference/generated/numpy.partition.html) lists a linear worst case for introselect. [Musser (1997)](https://webpages.charlotte.edu/rbunescu/courses/ou/cs4040/introsort.pdf) discussed the danger of a depth limit in selection, and [NumPy issue 22186](https://github.com/numpy/numpy/issues/22186) questioned the bound in 2022. We claim no priority for that warning. Sections 2–5 distinguish earlier work from the proposed separation and rotation results.
+## Results
 
-## Rebuild and check
+The standalone [Challenge](Palomar/Challenge.lean) states the finite bounds. The [Solution](Palomar/Solution.lean) proves them from [Introselect](Introselect.lean). The [result map](docs/results.md) gives the hypotheses, constants and correspondence to the paper.
 
-The proof project uses Lean 4.19.0 with Std and no third-party Lean packages. From this directory, run
+| Declaration | Result |
+| --- | --- |
+| `descending_median`, `descending_quantile` | Exact counts for the first median rank and the quantile prefix, for both parities. |
+| `median_vs_quantile` | For $n\ge4096$ the direct prefix costs at most $2n$ and the quantile prefix at least $n\lfloor\log_2 n\rfloor$. |
+| `rotation_run`, `rotation_prefix`, `exact_rotation` | A right shift of increasing ranks loses $r+1$ keys per pass while the fit condition holds. The prefix cost is an arithmetic sum. |
+| `descending_exact`, `descending_rotation`, `descending_formula` | Exact cost for a decreasing block of the smallest ranks followed by any larger suffix. This includes decreasing rotations. |
+| `plan_of_good`, `median_cost_good`, `good_count` | Explicit intervals certify expensive median calls for at least $n/2-O(D)$ offsets. |
+| `phase_lower`, `work_cap`, `phase_upper` | Lower and upper sums over cyclic shifts and a pointwise bound for arbitrary inputs. |
+| `uniform_descending` | A uniformly shifted decreasing array has mean ordinary median cost $\Theta(n\log n)$ under the logarithmic allowance. |
+| `long_budget` | The mean has a quadratic lower bound at allowance $\lfloor(n-1)/64\rfloor$. The general cap supplies the matching order. |
+| `run_upper`, `full_average` | Conditional bounds for costs satisfying a fallback recurrence. The average also requires domination of the ordinary prefix. |
+
+The [manuscript results](docs/results.md#manuscript-results-by-section) include the complete public-call analysis, an $\Omega(n\log\log n)$ mean lower bound for increasing rotations, a normal limit after exchanging records in random blocks, and [sharp distance bounds](docs/results.md#noise-and-weight-scales) for independent Gumbel perturbations. These arguments, the C++ correspondence, dispatch and the derivation of fallback hypotheses lie outside the Lean proofs. The public-call analysis concerns the generic kernel with scalable indices and distinct finite keys. Single-rank SIMD implementations are outside its scope.
+
+## Proof outline
+
+On decreasing input the direct pivot lands at $\lfloor n/2\rfloor$. It resolves the odd median immediately. For even lengths, a further pass leaves the lower median alone. The quantile's minimum exchange instead produces a suffix whose pivots alternate between the second largest and second smallest remaining keys. Each pass discards only two keys.
+
+For a decreasing right shift by $r$, the smallest $r$ keys come first in decreasing order. Under the [entry and guard inequalities](docs/results.md#decreasing-rotations), the first cuts leave an exceptional key and an ordered tail. Each subsequent pass discards three keys. Summing over the certified shifts and bounding all shifts above gives, for $n\ge4096$,
+
+$$
+\lfloor n/3\rfloor D\lfloor n/6\rfloor
+\le \sum_{r=0}^{n-1}W_r(D)
+\le nD(2n+2).
+$$
+
+Here $W_r(D)$ is the ordinary median cost. Dividing by $n$ averages over starting positions. A uniform shuffle has a different distribution.
+
+| Proof step | Lean source |
+| --- | --- |
+| Bound the inward scans and follow the cut | [Kernel](Introselect/Kernel.lean), [Segments](Introselect/Segments.lean) |
+| Track large entries and sum the decreasing pass lengths | [Band](Introselect/Band.lean), [Rotation](Introselect/Rotation.lean) |
+| Compare the direct path and the preliminary minimum | [Median](Introselect/Median.lean), [Alternating](Introselect/Alternating.lean) |
+| Follow the initial cuts and the recurring three-key loss | [Entry](Introselect/Entry.lean), [Mirror](Introselect/Mirror.lean), [Endgame](Introselect/Endgame.lean), [Descending](Introselect/Descending.lean) |
+| Sum over offsets and bound certified complete costs | [Average](Introselect/Average.lean), [Fallback](Introselect/Fallback.lean) |
+
+## Prior work
+
+[Musser (1997)](https://webpages.charlotte.edu/rbunescu/courses/ou/cs4040/introsort.pdf#page=9) explained why a logarithmic depth cap can permit superlinear selection work. [NumPy issue 22186](https://github.com/numpy/numpy/issues/22186) questioned the [documented linear bound](https://numpy.org/doc/2.3/reference/generated/numpy.partition.html) in 2022. [Lilly](https://raw.githubusercontent.com/brucelilly/quickselect/19e0a292197ea25f311d9ba7aa4681142cc08f9a/lib/libmedian/doc/pub/generic/paper.pdf#page=14) traced how endpoint sampling can sustain bad rotations. Here the exact NumPy exchanges explain the separation on the same input and the mean over all cyclic offsets. [Literature and formal precedents](docs/prior-work.md)
+
+## Verification
+
+Lean `v4.37.1` supplies Std, Comparator and the independent kernels. Run from the repository root with Python 3.10 or later, PyYAML and bubblewrap. The [verification guide](docs/verification.md) explains each check and the optional manuscript and experiment builds.
 
 ```sh
-lake build
-bash verify.sh
+bash scripts/check.sh
+bash scripts/replay.sh
 ```
 
-The second command builds the project and checks the dependencies of eleven named theorems against the standard Lean axiom set. The audit also needs Python 3. The proof sources contain no admitted steps.
+[Comparator configuration](Palomar/comparator.json) · [Palomar metadata](Palomar/formalization.yaml) · [Axiom audit](scripts/Audit.lean)
 
-| File | Main contribution |
-|---|---|
-| [Kernel](Introselect/Kernel.lean) | Counted median-of-three preparation, searches, exchanges and branch recursion |
-| [Band](Introselect/Band.lean) and [Rotation](Introselect/Rotation.lean) | Exact loss and comparison formula for increasing rotations |
-| [Segments](Introselect/Segments.lean) | Scan lemmas shared by the different input families |
-| [Alternating](Introselect/Alternating.lean) | Minimum selection and the full alternating prefix on decreasing data |
-| [Median](Introselect/Median.lean) | Direct median cost and the same-input separation for all n ≥ 4096 |
-| [Entry](Introselect/Entry.lean), [Mirror](Introselect/Mirror.lean) and [Endgame](Introselect/Endgame.lean) | First three partitions and the recurring three-key loss for descending rotations |
-| [Descending](Introselect/Descending.lean) | Exact trace law for arbitrary ordering of the larger suffix |
-| [Average](Introselect/Average.lean) | Sum over all cyclic offsets, both parities and explicit finite bounds |
-| [Fallback](Introselect/Fallback.lean) | Cost recurrence under stated group-size and shrinkage hypotheses, and a quadratic mean lower bound with a linear pass allowance |
+## Layout
 
-**Scope of verification.** Lean models natural ranks and counts the ordinary phase up to the change of pivot policy. The separate fallback theorem assumes a cost recurrence. The C++ correspondence, dispatch, remaining requested ranks, derivation of the recurrence hypotheses, probability estimates for noisy weights and asymptotic refinements are argued in the paper. This project does not verify compiled NumPy or the entire manuscript in Lean.
+```text
+Introselect/   counted kernel, trace invariants, averages and fallback recurrence
+Palomar/       Challenge, Solution, Comparator configuration and metadata
+docs/          manuscript, figures, results, prior work and verification guide
+scripts/       Lean audit, consistency checks, kernel replay and paper build
+experiments/   NumPy extracts, instrumentation, checks and archived data
+```
 
-For the paper, run `cd paper && tectonic -X compile numpy_introselect_ams.tex`. The figure is included. For numerical checks, follow the [reproduction guide](experiments/README.md). NumPy code extracts retain their upstream license notices.
+[Library entry point](Introselect.lean) · [Repository guide](docs/layout.md)
+
+## Credits
+
+The-Anh Vu-Le maintains the repository. [Credits and provenance](docs/CREDITS.md)
+
+## License
+
+[Apache-2.0](LICENSE). NumPy extracts retain their [1.24.2](experiments/LICENSE-numpy-1.24.2.txt) and [2.3.5](experiments/LICENSE-numpy-2.3.5.txt) BSD notices.

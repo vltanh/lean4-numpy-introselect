@@ -1,36 +1,43 @@
 # Reproducing the NumPy experiments
 
-Run these commands in the experiments directory. The paper and Lean project are linked from the [main README](../README.md).
+[Results by section](../docs/results.md) · [Manuscript](../docs/paper/main.pdf) · [Lean verification](../docs/verification.md)
 
-## Reproduce the checks
+The [C++ counter](measure.cpp) counts calls to the strict comparison on distinct, finite binary64 scores. Counts include recursive selection and all requested ranks unless a test explicitly stops at the depth cap. Score formation, copying, averaging, index arithmetic and Python overhead are outside the counter.
 
-The harness ran on 64-bit Linux, Python 3.12.16, NumPy 2.3.5, GCC 14.2.0 and Matplotlib 3.10.8. Use a C++17 compiler installed as g++. The programs build a temporary shared object and leave the installed NumPy unchanged. With dependencies already installed, all experiments can run offline. Use the pinned NumPy version for exact partition-layout tests.
+## Run the checks
+
+Use a C++17 compiler named `g++` and the [pinned Python packages](requirements.txt). The archived measurements use 64-bit Linux, Python 3.12.16, NumPy 2.3.5, GCC 14.2.0 and Matplotlib 3.10.8. From the repository root, run
 
 ```sh
-python -m pip install -r requirements.txt
-bash check.sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r experiments/requirements.txt
+bash experiments/check.sh --parallel
 ```
 
-The script checks six deterministic output files. The optional `bash check.sh --parallel` runs five of the experiments concurrently. The script checks the finite identities and compares every generated CSV against the archived copy. Small floating-point differences in means or standard errors may depend on platform and math libraries. Scripts that accept `--full` use fewer inputs when the flag is omitted.
+Omit `--parallel` to reduce peak memory. The [runner](check.sh) prints its output directory and compares each deterministic table byte for byte with the archive. It compiles shared objects in a scratch directory and leaves the installed NumPy package untouched. Full partition layouts depend on the pinned version. Floating-point summaries may vary with the platform. Individual generators write CSV to standard output and diagnostics to standard error. Omitting `--full` where supported selects a smaller run.
 
-## Experiments and data
+## Comparison tables
 
-- `python verify_decreasing.py` generates `decreasing.csv`. It checks 4,710 formula instances and 1,238 arbitrary interior permutations with seed 925. The quantile uses both interpolation neighbors even when the fractional part vanishes.
-- `python verify_rotations.py --full` generates `rotations.csv`. It enumerates every shift at sizes 256 through 16,384 in powers of two and checks the exact pre-fallback formulas on additional lengths of either parity. A temporary second build stops the counter at the depth limit. The output CSV uses the complete kernel. Only this exact-prefix test uses the early-return copy. Seed 1597 controls permutations of the larger suffix.
-- `python benchmark.py > new_timings.csv` measures the public NumPy functions, with seed 8012. The archived `benchmark.csv` records 31 trials after three warm-ups per case. We generated the arrays before timing and randomized the call order. These machine-dependent measurements are excluded from bytewise checks. The two decreasing-input methods in the paper use rows with shape `descending` and methods `median` and `quantile50`.
-- `python plot.py` regenerates the block figure in the sibling paper directory. The original Figure 1 is included.
+| Data | Generator | What to look for |
+| --- | --- | --- |
+| [decreasing.csv](decreasing.csv) | [verify_decreasing.py](verify_decreasing.py) | Table 1. Complete median and interpolated counts alongside the minimum and sampled prefix. Seed 925 permutes the interior while preserving the extreme keys. |
+| [rotations.csv](rotations.csv) | [verify_rotations.py](verify_rotations.py) `--full` | Table 1. Exhaustive right shifts at powers of two from 256 through 16,384. The CSV gives full costs per key. An instrumented variant separately checks exact prefixes, both parities and arbitrary higher-valued suffix orders with seed 1597. |
+| [comparisons.csv](comparisons.csv) | [reproduce.py](reproduce.py) `--full` | Table 2 and Figure 1. Native value and index layouts, one-place rotations, the pass-count law and paired random blocks with seed 777. |
+| [thresholds.csv](thresholds.csv) | [verify_thresholds.py](verify_thresholds.py) `--full` | Table 3. Exchange positions $0,n-m$ under geometric weights. Seed 27182. Includes total variation, both entropy directions, standard errors and sufficient certificates. |
+| [neighbors.csv](neighbors.csv) | [verify_neighbors.py](verify_neighbors.py) `--full` | Section 11. Exchange adjacent positions $0,1$ for top-three selection and the median, or $1,2$ for the percentile because the minimum scan comes first. Each record keeps its noise, with seed 40620. |
+| [range.csv](range.csv) | [verify_range.py](verify_range.py) `--full` | Table 4. Weight ratios at fixed length with shared noise across rows. The final columns are standard errors of paired differences. Seed 1073. |
 
-- `reproduce.py --full` generates `comparisons.csv` for Table 2 and Figure 1. Seed 777, seven sizes, 128 pairs per size. The script checks native value and index layouts, rotated arrays, and the full pass-count law by enumeration.
-- `verify_thresholds.py --full` generates `thresholds.csv` for Table 3. Seed 27182, six sizes, 64 pairs per size. The exchange uses zero-based positions 0 and n−m. The file includes total variation, both KL divergences, standard errors and the number of runs meeting the full sufficient certificate. A missed certificate does not indicate a wrong result. This script checks the inversion bound, binary matching rule and stochastic comparison.
-- `verify_neighbors.py --full` generates `neighbors.csv` for the adjacent-exchange experiment. Seed 40620, six sizes, 64 pairs per size. Top-three and median exchange 0 and 1. The 95th percentile exchanges 1 and 2 because of the initial minimum scan. Each pair carries the same noise with each record.
-- `verify_range.py --full` generates `range.csv` for Table 4. Seed 1073, eight ratios, 128 pairs per ratio. Each ratio uses the same noise vectors. The last two columns give paired standard errors of differences.
-- `verify_adjacent.py` checks 480 even and odd pairs in the deterministic and independent-interval examples, with seed 418. `verify_overlap.py` checks 645,120 labelled states of the mixed-class partition argument.
-- `measure.cpp` contains the counter, signed 64-bit index types, pivot capacity 50, bit-index routine and entry points. The comparator counts native less-than operations on distinct finite doubles. It includes comparisons in recursive calls.
+[verify_adjacent.py](verify_adjacent.py) checks the deterministic and independent-interval examples at even and odd lengths with seed 418. [verify_overlap.py](verify_overlap.py) exhausts labelled mixed-class states. The threshold generator checks the inversion bound, binary scan matching and stochastic rank inequality. A sufficient certificate can fail even when the measured cost exceeds the lower bound.
 
-Tables report mean comparisons per input key, with raw deterministic counts also in `comparisons.csv`. Counts exclude score formation, copies and surrounding Python code. These are synthetic inputs. The geometric construction uses extremely small weights. It is generated on the log scale. The two-weight sweep examines more modest ratios. The asymptotic results assume scalable indices, continuous perturbations and exact comparisons. The finite checks supplement the mathematical arguments. The Lean project at the repository root covers the deterministic kernel model and the cyclic-shift bounds.
+## Figures and timings
 
-## Kernel provenance and scope
+Run `python experiments/plot.py` from the root to draw the [random-block figure](../docs/paper/blocks.pdf) into `.lake/paper/blocks.pdf`. The [README figure](../docs/figures/decreasing.svg) comes from `python scripts/figure.py`.
 
-The contiguous upstream extracts `kernel-1.24.2.inc` and `kernel-2.3.5.inc` span the generic forward declaration through the end of the selection implementation. Each header records its upstream URL and Git blob identifier. The two corresponding NumPy BSD notices are included. The harness uses the generic 1.24.2 index path for the top-k application and the 2.3.5 multi-rank value path for the median and quantile calls. Native NumPy 2.3.5 checks compare complete layouts on selected fixtures. Single-rank SIMD dispatch is outside the claim. The paper identifies the later source version inspected separately.
+[benchmark.py](benchmark.py) measures unmodified public calls on arrays prepared before timing. It randomizes call order with seed 8012. The [archived timings](benchmark.csv) are machine dependent and excluded from bytewise checks. To record a fresh run, redirect its output to a new file. The decreasing comparison uses shape `descending` and methods `median` and `quantile50`.
 
-The original NumPy extracts are unchanged. No change has been submitted to the NumPy project.
+## Kernel provenance
+
+The generic [1.24.2 index path](kernel-1.24.2.inc) and [2.3.5 value path](kernel-2.3.5.inc) are contiguous extracts. Their headers give the versioned source URLs and Git blob identifiers. The [1.24.2](LICENSE-numpy-1.24.2.txt) and [2.3.5](LICENSE-numpy-2.3.5.txt) NumPy BSD notices apply. The harness supplies signed 64-bit indices, a pivot stack of capacity 50 and the bit-index routine. Specialized single-rank SIMD dispatch is outside the experiment.
+
+The geometric family uses very small synthetic weights and forms scores on the log scale. The ratio sweep probes more moderate weights. The asymptotic analysis assumes scalable indices, continuous perturbations and exact comparisons.

@@ -1,0 +1,39 @@
+name: Lean Action CI
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proofs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: leanprover/lean-action@v1
+        with:
+          build: true
+      - name: Install verification tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          python3 -m pip install PyYAML
+      - name: Audit the proofs and compare the independent statements
+        run: bash scripts/check.sh
+      - name: Replay the exported proof dependencies
+        run: bash scripts/replay.sh
+  paper:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile the manuscript and check references
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends texlive-latex-recommended texlive-fonts-recommended
+          bash scripts/paper.sh

@@ -1,0 +1,232 @@
+version: "v0.4"
+
+project:
+  name: "When is NumPy selection linear? Medians, quantiles and random cyclic shifts"
+  description: >-
+    The generic median-of-three selection rule samples the first, lower middle
+    and last positions. Lean counts its comparisons through the depth limit
+    on natural ranks. On decreasing input of length n at least 4096, the direct
+    lower median costs at most 2n. Selecting the minimum first and then
+    seeking the same rank costs at least n times the integer binary logarithm
+    of n. The exact formulas cover both parities.
+
+    Right rotations of increasing and decreasing ranks admit exact prefix
+    counts. For a uniform right shift of decreasing ranks, finite upper and
+    lower bounds give mean order n log n under the logarithmic allowance and
+    quadratic mean order under a linear allowance. Bounds on complete costs
+    require an explicit fallback recurrence and domination of the prefix.
+  authors:
+    - The-Anh Vu-Le
+  responsible_maintainers:
+    - name: The-Anh Vu-Le
+      github: vltanh
+  license: Apache-2.0
+
+classification:
+  arxiv: [cs.DS]
+  msc2020: ["68W40", "68Q25"]
+
+sources:
+  - title: "When is NumPy selection linear? Medians, quantiles and random cyclic shifts"
+    type: manuscript
+    authors: [The-Anh Vu-Le]
+    location: docs/paper/main.pdf
+    relationship: formalizes
+    note: >-
+      The finite deterministic results and cost certificates in Section 12
+      concern the comparison kernel studied in Sections 3 through 5.
+      The source and the result map are in docs/paper/main.tex and docs/results.md.
+  - title: "NumPy 2.3.5 generic selection kernel"
+    type: software
+    authors: [NumPy Developers]
+    location: https://github.com/numpy/numpy/blob/v2.3.5/numpy/_core/src/npysort/selection.cpp
+    relationship: background
+    note: >-
+      The Lean model follows sample preparation, inward scans and pivot placement.
+      Instrumented NumPy extracts in experiments retain their BSD notices.
+  - title: "Introspective sorting and selection algorithms"
+    authors: [David R. Musser]
+    type: article
+    location: https://webpages.charlotte.edu/rbunescu/courses/ou/cs4040/introsort.pdf
+    relationship: background
+    note: The depth-limit obstruction and the cumulative work criterion precede the NumPy analysis.
+  - title: "Partition introselect algorithm characteristics are wrong"
+    type: issue
+    authors: [bpleshakov]
+    location: https://github.com/numpy/numpy/issues/22186
+    relationship: background
+    note: The 2022 issue proposed a worst case of order n log n for NumPy partition.
+  - title: "Sorting and selection without tears"
+    type: preprint
+    authors: [Bruce Lilly]
+    location: https://raw.githubusercontent.com/brucelilly/quickselect/19e0a292197ea25f311d9ba7aa4681142cc08f9a/lib/libmedian/doc/pub/generic/paper.pdf
+    relationship: background
+    note: Figures 5 and 6 discuss rotated subarrays on descending data and the spacing of samples.
+
+related_formalizations:
+  - id: https://doi.org/10.1016/j.scico.2006.10.002
+    relationship: independent
+    note: Filliâtre proves correctness and termination of Hoare's Find in Coq.
+  - id: https://isa-afp.org/entries/Median_Of_Medians_Selection.html
+    relationship: independent
+    note: Eberl verifies a median-of-medians selector and recursive sizes in Isabelle.
+  - id: https://github.com/tanktechnology/CLRS-Lean
+    relationship: independent
+    note: Section 9.3 proves a linear cost bound for deterministic selection in a functional model.
+  - id: https://www.cslib.io/cslib-frontier/CslibFrontier/Algorithms/Lean/Query/Select/Cost.html
+    relationship: independent
+    note: CSLib Frontier proves a linear comparison bound for a deterministic median-of-medians selector.
+  - id: https://www.cslib.io/cslib-frontier/CslibFrontier/Algorithms/WordRAM/Quickselect.html
+    relationship: independent
+    note: CSLib Frontier studies randomized in-place selection on a word RAM.
+
+status:
+  scope: >-
+    The comparison targets cover a capped, single-target ordinary phase,
+    a minimum scan charged at n minus one comparisons and a conditional
+    recurrence. They include the exact decreasing costs, arithmetic
+    progressions for right shifts, a count of sufficient offsets and
+    two-sided sums over all offsets. For complete costs, full_average
+    assumes a Run certificate and domination of the prefix at every offset.
+    The C++ correspondence, dispatch, returned values, extra requested
+    ranks, derivation of fallback hypotheses, asymptotic constants, harmonic
+    average bound for increasing shifts, random blocks, Gumbel analysis,
+    sampling results and empirical measurements are outside these proofs.
+  sorry_count: 0
+  sorry_in_definitions: 0
+  axioms: []
+
+automation:
+  methods:
+    - method: agent
+      models: ["GPT-6"]
+      framework: "Codex CLI 0.178.0"
+      tool_setup: >-
+        Lean 4.37.1 and Std, formalize-math-paper 4.8.1
+        (vltanh/formalize-math-paper at 768ec76957ee8cfbec4ca0b2c12983c9b8889a9c),
+        automated statement and source review, axiom audit, Comparator,
+        NanoDa, con-ron, Python and C++ experiments.
+      cost:
+        wall_time: not tracked across the original development
+        spend_usd: not tracked
+        hardware: local machine
+      prompting_notes: Compare the finite counts with the manuscript and separate them from empirical results.
+  spend_usd: not tracked
+  notes: The maintainer directed the scope and presentation. See docs/CREDITS.md.
+
+fidelity:
+  divergences: >-
+    The finite proofs follow the manuscript's scan invariants and interval sums.
+    The model uses zero-based natural ranks and counts up to the pass cap,
+    omitting the final pair and small-rank dispatch. Increasing-shift identities
+    apply to the ordinary phase even below the implementation's rank cutoff.
+    A descending block only requires a pointwise lower bound on suffix values.
+    The quantile target is an integer. The minimum charge is explicit.
+    Products clear the denominators of the averages and exact quadratic formulas.
+    The long-budget result uses exactly floor((n-1)/64).
+    Section 12's Run uses the relaxed retained size bound 3n/4 with small
+    cases charged locally. The proofs do not establish Run for compiled NumPy.
+review:
+  status: agent-reviewed
+  reviewers:
+    - Independent automated review of the Lean statements, proof arguments, implementation sources and prior work
+  notes: The review compared the finite hypotheses and conclusions with the manuscript. No human peer review is claimed.
+
+alignment:
+  namespace: IntroselectChallenge
+  statements:
+    - source: "t:edge"
+      lean: IntroselectChallenge.descending_median
+      module: Palomar.Solution
+      status: proved
+      note: Exact first median rank count for even and odd lengths from 16.
+    - source: "eq:reverse"
+      lean: IntroselectChallenge.descending_quantile
+      module: Palomar.Solution
+      status: proved
+      note: Minimum scan and interpolation prefix under rank and size margins.
+    - source: "s:formal"
+      lean: IntroselectChallenge.median_vs_quantile
+      module: Palomar.Solution
+      status: proved
+      note: Same-input bounds at the lower median rank for every length from 4096.
+    - source: "p:up"
+      lean: IntroselectChallenge.rotation_run
+      module: Palomar.Solution
+      status: proved
+      note: Cost through a fitting number of passes within a larger allowance.
+    - source: "p:up"
+      lean: IntroselectChallenge.rotation_prefix
+      module: Palomar.Solution
+      status: proved
+      note: Arithmetic progression for any fitting prefix on increasing rotations.
+    - source: "p:up"
+      lean: IntroselectChallenge.exact_rotation
+      module: Palomar.Solution
+      status: proved
+      note: Logarithmic allowance identity, including equation (4) for a unit shift.
+    - source: "t:phase"
+      lean: IntroselectChallenge.descending_exact
+      module: Palomar.Solution
+      status: proved
+      note: Descending initial block with unrestricted order of the larger suffix.
+    - source: "t:phase"
+      lean: IntroselectChallenge.descending_rotation
+      module: Palomar.Solution
+      status: proved
+      note: Trace for a right shift under the entry and guard conditions.
+    - source: "eq:phase"
+      lean: IntroselectChallenge.descending_formula
+      module: Palomar.Solution
+      status: proved
+      note: Closed form for the descending trace with the denominator cleared.
+    - source: "eq:guard"
+      lean: IntroselectChallenge.plan_of_good
+      module: Palomar.Solution
+      status: proved
+      note: The certified offset intervals imply both entry and guard conditions.
+    - source: "t:phase"
+      lean: IntroselectChallenge.median_cost_good
+      module: Palomar.Solution
+      status: proved
+      note: Cost lower bound for each certified offset.
+    - source: "s:formal"
+      lean: IntroselectChallenge.good_count
+      module: Palomar.Solution
+      status: proved
+      note: Lower bound on the sum of the certified offset indicators.
+    - source: "s:formal"
+      lean: IntroselectChallenge.phase_lower
+      module: Palomar.Solution
+      status: proved
+      note: Sum over all shifts for an allowance fitting the length inequality.
+    - source: "s:kernel"
+      lean: IntroselectChallenge.work_cap
+      module: Palomar.Solution
+      status: proved
+      note: Uniform upper bound on the ordinary phase for any input and allowance.
+    - source: "s:formal"
+      lean: IntroselectChallenge.phase_upper
+      module: Palomar.Solution
+      status: proved
+      note: Upper bound on the sum of capped costs over every shift.
+    - source: "s:formal"
+      lean: IntroselectChallenge.uniform_descending
+      module: Palomar.Solution
+      status: proved
+      note: Two-sided finite sum for the logarithmic allowance.
+    - source: "c:uncapped"
+      lean: IntroselectChallenge.long_budget
+      module: Palomar.Solution
+      status: proved
+      note: Lower sum for the specific linear allowance floor((n-1)/64).
+    - source: "s:formal"
+      lean: IntroselectChallenge.run_upper
+      module: Palomar.Solution
+      status: proved
+      note: Fresh and fallback coefficients under the Run hypotheses.
+    - source: "s:formal"
+      lean: IntroselectChallenge.full_average
+      module: Palomar.Solution
+      status: proved
+      note: Two-sided total assuming prefix domination and a fresh Run for every shift.

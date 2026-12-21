@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 338" role="img">
+<title>Comparisons per key on decreasing input</title>
+<rect width="980" height="338" fill="#fff" rx="10"/>
+<g font-family="DejaVu Sans, sans-serif" font-size="16" fill="#34485a">
+<text x="24" y="32" font-size="19" font-weight="bold">Comparisons per key</text>
+<text x="950" y="32" text-anchor="end">Decreasing input</text>
+<path d="M52 282.0H736" stroke="#d6dfe5"/>
+<text x="40" y="287.0" text-anchor="end">0</text>
+<path d="M52 238.0H736" stroke="#d6dfe5"/>
+<text x="40" y="243.0" text-anchor="end">10</text>
+<path d="M52 194.0H736" stroke="#d6dfe5"/>
+<text x="40" y="199.0" text-anchor="end">20</text>
+<path d="M52 150.0H736" stroke="#d6dfe5"/>
+<text x="40" y="155.0" text-anchor="end">30</text>
+<path d="M52 106.0H736" stroke="#d6dfe5"/>
+<text x="40" y="111.0" text-anchor="end">40</text>
+<path d="M52 61.99999999999997H736" stroke="#d6dfe5"/>
+<text x="40" y="66.99999999999997" text-anchor="end">50</text>
+<text x="52" y="315" text-anchor="middle">2<tspan dy="-6" font-size="12">8</tspan></text>
+<text x="109" y="315" text-anchor="middle">2<tspan dy="-6" font-size="12">9</tspan></text>
+<text x="166" y="315" text-anchor="middle">2<tspan dy="-6" font-size="12">10</tspan></text>
+<text x="280" y="315" text-anchor="middle">2<tspan dy="-6" font-size="12">12</tspan></text>
+<text x="508" y="315" text-anchor="middle">2<tspan dy="-6" font-size="12">16</tspan></text>
+<text x="736" y="315" text-anchor="middle">2<tspan dy="-6" font-size="12">20</tspan></text>
+<text x="760" y="315">Array length</text>
+<polyline points="52,191.80 109,178.88 166,166.98 280,144.90 508,103.00 736,62.31" fill="none" stroke="#a23e12" stroke-width="3"/>
+<circle cx="52" cy="191.80" r="4.5" fill="#a23e12"/>
+<circle cx="109" cy="178.88" r="4.5" fill="#a23e12"/>
+<circle cx="166" cy="166.98" r="4.5" fill="#a23e12"/>
+<circle cx="280" cy="144.90" r="4.5" fill="#a23e12"/>
+<circle cx="508" cy="103.00" r="4.5" fill="#a23e12"/>
+<circle cx="736" cy="62.31" r="4.5" fill="#a23e12"/>
+<text x="760" y="68.31" fill="#a23e12" font-weight="bold">Quantile at 0.5</text>
+<text x="950" y="68.31" fill="#a23e12" text-anchor="end">49.93</text>
+<polyline points="52,211.07 109,200.88 166,191.15 280,172.57 508,136.86 736,101.61" fill="none" stroke="#74539b" stroke-width="3" stroke-dasharray="7 5"/>
+<circle cx="52" cy="211.07" r="4.5" fill="#74539b"/>
+<circle cx="109" cy="200.88" r="4.5" fill="#74539b"/>
+<circle cx="166" cy="191.15" r="4.5" fill="#74539b"/>
+<circle cx="280" cy="172.57" r="4.5" fill="#74539b"/>
+<circle cx="508" cy="136.86" r="4.5" fill="#74539b"/>
+<circle cx="736" cy="101.61" r="4.5" fill="#74539b"/>
+<text x="760" y="107.61" fill="#74539b" font-weight="bold">Quantile prefix</text>
+<text x="950" y="107.61" fill="#74539b" text-anchor="end">41.00</text>
+<polyline points="52,273.17 109,273.18 166,273.19 280,273.20 508,273.20 736,273.20" fill="none" stroke="#006e72" stroke-width="3"/>
+<circle cx="52" cy="273.17" r="4.5" fill="#006e72"/>
+<circle cx="109" cy="273.18" r="4.5" fill="#006e72"/>
+<circle cx="166" cy="273.19" r="4.5" fill="#006e72"/>
+<circle cx="280" cy="273.20" r="4.5" fill="#006e72"/>
+<circle cx="508" cy="273.20" r="4.5" fill="#006e72"/>
+<circle cx="736" cy="273.20" r="4.5" fill="#006e72"/>
+<text x="760" y="279.20" fill="#006e72" font-weight="bold">Median</text>
+<text x="950" y="279.20" fill="#006e72" text-anchor="end">2.00</text>
+</g>
+</svg>

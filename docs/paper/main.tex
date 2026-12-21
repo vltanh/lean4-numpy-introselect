@@ -108,7 +108,7 @@ For the entire first half of the ranks, a sequence of range allowances admits a 
 In particular, a fixed bound on all log-weight differences suffices for linear expected cost in every order. When the range grows, the lower bound needs just two different weights. Their sampled scores can overlap substantially in rank. Section~\ref{s:range} proves the result without requiring complete separation.
 
 \subsection{Other results and proof strategy}
-Sections~\ref{s:kernel}--\ref{s:phase} give the deterministic and random-rotation results. Section~\ref{s:random} gives the leading constant and normal fluctuations after a swap in two random blocks. For the new upper bounds we expose a sequence of partitions while leaving the surviving exponential variables independent on a common interval. A second ingredient is specific to the in-place partition. After a pivot of moderate rate, a small set of exceptional rates is unlikely to control the next sample. For the lower bounds, a deterministic inversion inequality controls the effect of random errors in a prescribed order. Sections~\ref{s:exp}--\ref{s:end} give finite checks, the scope of the Lean proofs, remedies and open problems.
+Sections~\ref{s:kernel}--\ref{s:phase} give the deterministic and random-rotation results. Section~\ref{s:random} gives the leading constant and normal fluctuations after a swap in two random blocks. For the upper bounds we expose a sequence of partitions while leaving the surviving exponential variables independent on a common interval. A second ingredient is specific to the in-place partition. After a pivot of moderate rate, a small set of exceptional rates is unlikely to control the next sample. For the lower bounds, a deterministic inversion inequality controls the effect of random errors in a prescribed order. Sections~\ref{s:exp}--\ref{s:end} give finite checks, the scope of the Lean proofs, remedies and open problems.
 
 \section{Prior work and the scope of the correction}\label{s:lit}
 
@@ -120,12 +120,15 @@ The sample of three has a substantial average-case literature. Kirschenhofer, Pr
 Musser \cite{musser} explicitly explains why a logarithmic depth limit in selection permits $\Theta(n\log n)$ work. He proposes monitoring shrinkage or the sum of partition sizes. Valois \cite{valois} studies early detection of poor progress and remedial randomization. Alexandrescu \cite{alex} develops practical deterministic selection methods. The \href{https://doc.rust-lang.org/src/core/slice/sort/select.rs.html}{Rust selection source} provides an instructive implementation comparison, using a fixed ordinary-pass allowance before deterministic fallback. A fallback's guarantee begins when it takes control. The total work before that point requires a separate bound.
 
 \subsection{Structured and perturbed inputs}
-Bentley and McIlroy \cite{bm} made structured families and comparison counting central to the evaluation of practical sorting code. Kiwiel \cite{kiwielpart} analyzes alternative partition schemes and tests rotated inputs, among other families. Lilly \cite{lilly} gives a particularly clear account of why one-position rotations defeat many first--middle--last rules. A different rearrangement can change the next sample. This is why the proof below follows the exact swaps, including the final exchange with the pivot.
+Bentley and McIlroy \cite{bm} use structured inputs and comparison counts to test sorting code. Kiwiel \cite[Section~6.2]{kiwielpart} tests a one-place rotation among the families of Valois \cite{valois}. Lilly \cite{lilly,lillypaper} explains how the partition in Bentley and McIlroy's sort can turn decreasing input into rotated subarrays and why sampling both ends can sustain poor cuts. Here the exact exchanges determine which shifts force a long run and how a minimum scan changes that run.
 
 Fouz, Kufleitner, Manthey and Zeini Jahromi \cite{fouz} analyze Hoare's Find under additive noise and random partial permutations, including lower bounds for the median-of-three rule. Their work already shows that random perturbations can coexist with poor selection performance. We address independent, nonidentically distributed exponential keys, a particular in-place rearrangement, a logarithmic cap and a recursive fallback. We seek matching costs under constraints on the sampling distribution. The bounds in Theorem~\ref{t:mainKL} concern the weights before perturbation. A distance between laws on full permutations would pose a different question.
 
 \subsection{NumPy and the priority record}
-Harris et al.\ \cite{harris} describe NumPy's role in scientific computing. The complexity claim evaluated here comes from the library reference and release notes \cite{npdocs}. The 1.8.0 notes contrast partitioning with sorting for order statistics. In 2022, NumPy issue 22186 proposed $O(n\log n)$, and pull request 22202 discussed the median-of-medians protection \cite{ticket}. The issue was closed with the original bound retained. These records preclude a claim to be the first to suspect the asymptotic error. We provide a source-specific proof and transfer it to public calls. We are unaware of an earlier analysis giving the decreasing-array separation, the uniform cyclic-shift lower bound for this code, the distance bounds, the two-block fluctuation result, or the corresponding one-swap theorem for this kernel.
+Harris et al.\ \cite{harris} describe NumPy's role in scientific computing. The complexity claim evaluated here comes from the library reference and release notes \cite{npdocs}. The 1.8.0 notes contrast partitioning with sorting for order statistics. In 2022, NumPy issue 22186 proposed $O(n\log n)$, and pull request 22202 discussed the median-of-medians protection \cite{ticket}. The distinction is between the cost of the fallback and the work accumulated before it starts. Theorem~\ref{t:edge} identifies a rank request that changes the growth rate on the same decreasing data. Theorem~\ref{t:phase} quantifies how often the expensive trace occurs under a uniform change of starting position. Both arguments use the order left by the preceding partition.
+
+\subsection{Formal proofs of selection}
+Filli\^atre \cite{findproof} verifies correctness and termination of Hoare's Find in Coq. Eberl \cite{eberl} formalizes a functional median-of-medians selector and its recursive size bounds in Isabelle. In Lean, CSLib Frontier \cite{cslib} gives comparison bounds for deterministic selection and an expected time bound for randomized Quickselect on a word RAM. Our cost function follows the exchanges at fixed sample positions. Its randomness in Section~\ref{s:phase} comes solely from the initial offset. The fallback analysis in Section~\ref{s:formal} takes recursive size inequalities as hypotheses.
 
 \subsection{Weighted sampling}
 Efraimidis and Spirakis \cite{es} assign randomized keys to weighted records. Taking negative logarithms turns their power keys into exponential waiting times. Maddison \cite{maddison} develops the connection between exponential races and Gumbel perturbations. Kool, van Hoof and Welling \cite{kool} give the Gumbel top-$k$ sampling rule and extend it to sequences. Those sampling identities do not require any particular selection routine.
@@ -190,14 +193,14 @@ comparisons. These conditions eventually hold for every fixed interior quantile.
 
 \begin{proof}
 \heading{Direct median.}
-Write $m=\lfloor n/2\rfloor$. The first pivot is $m$. Sample preparation puts zero at location one and the largest key at the end. The inward scans put $t-1$ at every location $t=1,\ldots,m-1$. Indeed each misplaced key at $t\ge2$ swaps with the key at $n-t$, of value $t-1$. In the odd case position $m$ is also exchanged in the scan, and in the even case it already holds $m-1$. The final pivot exchange brings $m-1$ to the front. For odd $n$ this cut ends selection. For even $n$ the target is $m-1$ and the left subarray is now $(m-1,0,1,\ldots,m-2)$. Its pivot has rank $m-2$, leaving the target alone. This proves the first-rank counts. The stored rank $m$ is available for the even median. Including the final maximum scan, the counts are $(3n+1)/2$ for odd $n$ and $2n+2$ for even $n$.
+Write $m=\lfloor n/2\rfloor$. The first pivot is $m$. Sample preparation puts zero at location one and the largest key at the end. The inward scans put $t-1$ at every location $t=1,\ldots,m-1$. Indeed each misplaced key at $t\ge2$ swaps with the key at $n-t$, of value $t-1$. In the odd case position $m$ is also exchanged in the scan, and in the even case it already holds $m-1$. The final pivot exchange brings $m-1$ to the front. For odd $n$ this cut ends selection. For even $n$ the target is $m-1$ and the left subarray is $(m-1,0,1,\ldots,m-2)$. Its pivot has rank $m-2$, leaving the target alone. This proves the first-rank counts. The stored rank $m$ is available for the even median. Including the final maximum scan, the counts are $(3n+1)/2$ for odd $n$ and $2n+2$ for even $n$.
 
 \heading{Interpolated quantile.}
 A preliminary selection of rank zero exchanges the two endpoints. The active suffix becomes
 \[
                          (n-2,n-3,\ldots,1,n-1).
 \]
-Now the first pivot is the second largest. The next pivot is the second smallest. This repeats because the middle position moves in a predictable way. We describe the invariant to account for both parities.
+The first pivot is the second largest. The next pivot is the second smallest. This repeats because the middle position moves in a predictable way. We describe the invariant to account for both parities.
 
 Index the active interval by $0,\ldots,h$, put $m=\lfloor h/2\rfloor$, and write $s$ for its minimum. At the start of a pair of passes the entry at $t<h$ is $s+h-1-t$ except at $m-1,m$. Of the entries at $m,h$, one is $s+h$ and the other, together with the entry at $m-1$, belongs to
 \[
@@ -208,7 +211,7 @@ Initially $s=1$ and $h=n-2$. The first comparison places the maximum at $h$. The
 The middle of this shorter interval is $m-1$. The next preparation puts $s+1$ first, $s$ second and the old middle key at $h-2$. The pivot finishes at index $1$. On taking the right branch, old position $m$ becomes the new middle $m-2$ and holds the new maximum. The two central values occupy the preceding position and the end. All other positions have the prescribed descending values. This proves the invariant with $(s,h)$ replaced by $(s+2,h-4)$. The size assumption ensures $h\ge12$ at the start of each pair. The target starts at $k-1$ in the suffix, and the rank margins ensure that the algorithm takes every required branch. Summing $n+1-2i$ for $0\le i<D$ and adding the $n-1$ comparisons for rank zero proves \eqref{eq:reverse}. Theorem~\ref{t:main} supplies the upper bound.
 \end{proof}
 
-\begin{corollary}[Order-preserving changes]
+\begin{corollary}[Order-preserving changes]\label{c:order}
 The preceding separation holds for any distinct real observations presented in decreasing order, including random observations sorted by value. More generally, the quantile lower bound persists if the first and last $2D+4$ positions are left unchanged and all remaining entries are permuted arbitrarily, for sufficiently large $n$.
 \end{corollary}
 \begin{proof}
@@ -258,7 +261,7 @@ The first sample has pivot $r-1$. The smaller entries already occupy the left si
 
 Index that child locally from $0$ to $r-4$. Its endpoints are $r-3,p$ and its middle at $v-2$ has value $p-1$. The third pivot is therefore $p$. After preparation the exceptional large entry $r-2$ sits at $e=m-2$ and the last key is $r-3$. In the left scan positions $2,\ldots,v-4$ have large values $r-3-t$ at $t$. Position $v-3$ is small, followed by the large value $r-4$ at $v-2$. The remaining interior positions are small apart from $e$. The cut is at $p-2$.
 
-To check the order left by this scan, read the large values in increasing position order. They are $r-5,r-6,\ldots,p+1$, followed by $r-4$. The right scan puts them into positions $r-5,r-6,\ldots,p-1$, skipping $e$. Hence the retained right child, now indexed from $0$ to $H$, has the exact layout
+To check the order left by this scan, read the large values in increasing position order. They are $r-5,r-6,\ldots,p+1$, followed by $r-4$. The right scan puts them into positions $r-5,r-6,\ldots,p-1$, skipping $e$. Hence the retained right child, indexed from $0$ to $H$, has the exact layout
 \[
  x_t=\begin{cases}
  r-4 & t=0,\\
@@ -268,7 +271,7 @@ To check the order left by this scan, read the large values in increasing positi
  p+t-1 & z<t<H.
  \end{cases}
 \]
-The formulas include both $p=v$ and $p=v+1$. The requested rank is now $k-p-1$.
+The formulas include both $p=v$ and $p=v+1$. The local target rank is $k-p-1$.
 
 \heading{All remaining cuts.}
 At a current last index $J$, both endpoints exceed $p+J-2$, and the key at $z$ exceeds both. Ordinary body positions $1,\ldots,b$ apart from $z$ have values at most $p+b-1$. The tail at $b<t<J$ has value $p+t-1$. These properties hold initially at $J=H$. By \eqref{eq:guard} all subsequent middle positions are in the ordinary body away from $z$. The smaller endpoint becomes pivot. There is exactly one inner exchange, between $z$ and $J-1$. The pivot then swaps with $J-2$. The next endpoints are $p+J-3,p+J-4$ and the exceptional entry is $p+J-2$. This restores the invariant with $J$ reduced by three. The rank condition keeps the target on the left. The three initial costs are $n+2,r+1,r-1$. The next $d$ costs are $v-3i$, $0\le i<d$, proving \eqref{eq:phase}.
@@ -590,7 +593,7 @@ Indeed the number of left zeroes through $i$ equals the number of right ones fro
        O\left(\frac{(\log n)^3\sqrt n}{L\delta}\right)
                        =o((\log n)^{-2}).
 \]
-Only the old upper sentinel could now supply an exceptional key, which is insufficient for the joint event. This proves the lemma.
+Only the old upper sentinel could supply an exceptional key, which is insufficient for the joint event. This proves the lemma.
 \end{proof}
 
 \begin{proof}[Completion of Theorem~\ref{t:mainKL}]
@@ -630,13 +633,13 @@ For any fixed $0<\eta<1$, the three estimates of Theorem~\ref{t:mainKL} hold thr
 \begin{proof}
 The single-rank discrepancy upper bounds never used $k\le n/2$. The special median ranks cost an additional $O(n)$. For a quantile the preliminary minimum scan exchanges the minimum with position zero. Conditional on the identity and exponential time of this minimum, all other times, after subtracting the common minimum, are again independent exponentials of their original rates. The positions are fixed given that identity. Apply the upper-bound proofs to the remaining $n-1$ labels, keeping $\lambda_i=np_i$ and the original $D$. Every sum of nonnegative discrepancy contributions used there can only decrease on deleting one label. The length cutoffs, concentration estimates and cost bounds thus hold with the original $n$. The other interpolation neighbor and maximum cost $O(n)$.
 
-For the lower bounds take the geometric rates of Proposition~\ref{p:geo}. Place $v_m$ at position $1$, and $v_1,\ldots,v_{m-1}$ in that order in the tail. Exchange positions $0,1$. In the quantile and percentile cases place $v_m$ at position $2$ instead and exchange positions $1,2$. On the separation event the preliminary minimum is a unit-rate key. After it is put at zero, the remaining unit-rate keys are uniformly permuted in the available positions, by symmetry, independently of the upper order. In each case the active array now has the layout of Lemma~\ref{l:stray} before the exchange, and exactly the expensive layout of Proposition~\ref{p:geo} after it. For the suffix its length is $n-1$ and the depth cap is still $D$. The inversion proof only needs the requested rank to be below the body length, which holds for all these ranks for large $n$. The failure of separation contributes $O(n)$ to the cheap expectation as before. Taking $m$ as in the lower bounds of Theorem~\ref{t:mainKL}, or using uniform weights in the bounded regime, gives all the assertions.
+For the lower bounds take the geometric rates of Proposition~\ref{p:geo}. Place $v_m$ at position $1$, and $v_1,\ldots,v_{m-1}$ in that order in the tail. Exchange positions $0,1$. In the quantile and percentile cases place $v_m$ at position $2$ instead and exchange positions $1,2$. On the separation event the preliminary minimum is a unit-rate key. After it is put at zero, the remaining unit-rate keys are uniformly permuted in the available positions, by symmetry, independently of the upper order. In each case the active array has the layout of Lemma~\ref{l:stray} before the exchange, and exactly the expensive layout of Proposition~\ref{p:geo} after it. For the suffix its length is $n-1$ and the depth cap is still $D$. The inversion proof only needs the requested rank to be below the body length, which holds for all these ranks for large $n$. The failure of separation contributes $O(n)$ to the cheap expectation as before. Taking $m$ as in the lower bounds of Theorem~\ref{t:mainKL}, or using uniform weights in the bounded regime, gives all the assertions.
 \end{proof}
 \section{Numerical checks and reproducibility}\label{s:exp}
 The asymptotic proofs use exact comparisons. We compiled contiguous extracts of the generic NumPy 1.24.2 and 2.3.5 kernels with a counting comparator, preserving the depth limit, pivot stack, inner scans and recursive calls. These extracts differ only in formatting and a comment. We measured calls to the key comparator, excluding memory copies, averaging, NaN handling outside the kernel and index arithmetic. We used Python 3.12.16, NumPy 2.3.5 and GCC 14.2.0 on 64-bit Linux. The code archive contains the source identifiers, build harness, checks, seeds and full tables.
 
 \heading{The two medians and random rotations.}
-Table~\ref{tab:plain} uses the full kernel calls, including the fallback and remaining ranks. The two left columns use the same decreasing values. The last two average over every cyclic shift. At $16{,}384$ records, $8{,}055$ of the $16{,}384$ descending shifts satisfy \eqref{eq:entry}--\eqref{eq:guard}. The exact average count in that column is $8.4531$ per record. The unshifted call uses $2.0001$.
+Table~\ref{tab:plain} uses the full kernel calls, including the fallback and remaining ranks. The two left columns use the same decreasing values. The last two average over every cyclic shift. At $16{,}384$ records, $8{,}055$ of the $16{,}384$ descending shifts satisfy \eqref{eq:entry}--\eqref{eq:guard}. The average count in that column rounds to $8.4531$ per record. The unshifted call uses $2.0001$.
 
 \begin{table}[ht]
 \centering\small
@@ -658,7 +661,7 @@ $n$ & Median & Quantile at $0.5$ & Increasing & Decreasing\\
 \end{tabular}
 \end{table}
 
-For a more direct test of the proofs we built a second copy of the extracted kernel with a return immediately before the first fallback. All $4{,}710$ decreasing quantile prefixes agreed with \eqref{eq:reverse}. For rotations we checked $3{,}982$ increasing prefixes and $44{,}294$ decreasing prefixes. Repeating the latter after permuting the entire higher-valued suffix preserved the predicted count in every case. An additional $44{,}100$ and $731$ checks used preliminary minimum scans for the 50th and 95th percentiles. In $1{,}238$ further tests we independently shuffled the interior of an otherwise decreasing array, keeping $2D+4$ keys fixed at each end. All counts agreed.
+A counter that stops at the depth cap checks \eqref{eq:reverse} and the rotation formulas on even and odd lengths. The tests permute the larger suffix of descending rotations and, separately, the interior of decreasing arrays with $2D+4$ keys fixed at each end. They include preliminary minimum scans for the 50th and 95th percentiles.
 
 \heading{Wall-clock check.}
 We separately ran unmodified NumPy~2.3.5 on one-dimensional contiguous \np{float64} arrays of length $2^{20}$. After three warm-ups we measured 31 trials with randomized call order, timing only the public call. On decreasing data the median elapsed times were $3.33$ ms for \np{median} and $74.69$ ms for \np{quantile} at $0.5$. On shuffled data they were $13.73$ ms and $17.00$ ms. On the ascending array shifted right by one, \np{median} took $38.99$ ms, compared with $4.43$ ms on the unshifted array. Machine load, copying and vectorization affect these timings. The proofs and the exact comparisons are independent of these measurements.
@@ -668,7 +671,7 @@ At $n=2^{20}$ the ordinary median path on ascending data took $2{,}097{,}151$ co
 
 \begin{table}[ht]
 \centering\small
-\caption{Comparisons per key on a rotation and on random blocks.}\label{tab:old}
+\caption{Comparisons per key on a rotation and on random blocks.}\label{tab:blocks}
 \begin{tabular}{r r rr rr}
 \toprule
  & &\multicolumn{2}{c}{Uniform blocks}&\multicolumn{2}{c}{Gumbel scores}\\
@@ -683,7 +686,7 @@ $n$ & Rotation & Original & Swapped & Original & Swapped\\
 \end{tabular}
 \end{table}
 
-The rotation and uniform columns of Table~\ref{tab:old} use the 2.3.5 median path. Gumbel columns use the 1.24.2 generic index path at $k=n/2$ and weights $1,n^{-2}$. Random columns average 128 paired draws per size with $m=\lfloor n/5\rfloor$. Standard errors for swapped means are below 0.18 comparisons per element.
+The rotation and uniform columns of Table~\ref{tab:blocks} use the 2.3.5 median path. Gumbel columns use the 1.24.2 generic index path at $k=n/2$ and weights $1,n^{-2}$. Random columns average 128 paired draws per size with $m=\lfloor n/5\rfloor$. Standard errors for swapped means are below 0.18 comparisons per element.
 
 \begin{table}[ht]
 \centering\small
@@ -707,7 +710,7 @@ $n$ & $m$ & $\TV(p,U)$ & Original & Swapped & Original & Swapped\\
 Table~\ref{tab:geo} uses the same noisy records in both orders, with 64 pairs per row. The top-three columns count generic index selection at rank $3$, and the median columns use the floating-point median path on the same perturbed scores. The top three identities agreed after undoing the permutation in all 384 pairs. At the largest size the swapped standard errors were 0.0174 and 0.0184 comparisons per key, respectively. The smallest weight was about $1.7\times10^{-147}$, so these data concern a large dynamic range. We generate the scores using log weights. Comparison ratios need not equal elapsed-time ratios.
 
 \heading{Exchanging neighbors.}
-We repeated the geometric experiment with the adjacent positions of Theorem~\ref{t:adjacent} in 64 new pairs per size. At $2^{20}$ records, mean comparisons per key rose from $2.39$ to $45.74$ for the top three, from $3.10$ to $45.89$ for the median, and from $2.96$ to $46.94$ for the 95th percentile. The latter used positions $1,2$ to account for the minimum scan. Each pair preserved its answers. The archive includes all six sizes.
+We repeated the geometric experiment with the adjacent positions of Theorem~\ref{t:adjacent} in 64 pairs per size. At $2^{20}$ records, mean comparisons per key rose from $2.39$ to $45.74$ for the top three, from $3.10$ to $45.89$ for the median, and from $2.96$ to $46.94$ for the 95th percentile. The percentile used positions $1,2$ to account for the minimum scan. Each pair preserved its answers.
 
 \heading{Moderate weights.}
 Table~\ref{tab:range} uses $n=262{,}144$, $m=\lfloor n/5\rfloor$ and weights $1/R$ at position $1$ and in the last $m-1$ positions, with weight one elsewhere. We exchanged positions $0,1$ and reused the same 128 independent noise vectors across rows and within pairs. Parentheses give standard errors of paired differences. The laws agree at $R=1$. At $R=16$ top-three selection used about $43\%$ more comparisons after the swap. Fixed $R$ still gives linear expected cost by Theorem~\ref{t:range}.
@@ -737,10 +740,10 @@ $R$ & Original & Swapped & SE & Original & Swapped & SE\\
 We verified the pass-count law on all $46{,}232$ permutations for $2\le m\le8$ and the inversion inequality on all $409{,}112$ for $2\le m\le9$. We checked the matching, sum identities and endpoints on all $65{,}532$ binary scan patterns of lengths $5$ to $18$, and the stochastic rank inequality for counts $2$ to $399$. For overlapping classes we tested all $645{,}120$ assignments of eight ranks and four body labels with slow endpoints and tail.
 
 \section{Formalization and its scope}\label{s:formal}
-The accompanying \href{https://github.com/vltanh/lean4-numpy-introselect}{Lean~4 project} uses Lean 4.19.0 and its standard library. The model represents the active input by a function on natural-number indices. Its \np{prepare} function performs the three conditional comparisons and the sentinel exchange. The function \np{scan} advances the left pointer with one comparison at a time, searches from the right and charges the distance actually traversed. The resulting cut determines the recursive branch in \np{work}. Fuel makes the executable functions total. In the certified traces the pointer bounds show that the fuel suffices. In particular, no premise specifies the desired cuts or shrinkage rate.
+The accompanying \href{https://github.com/vltanh/lean4-numpy-introselect}{Lean~4 project} uses Lean 4.37.1 and its standard library. The model represents the active input by a function on natural-number indices. Its \np{prepare} function performs the three conditional comparisons and the sentinel exchange. The function \np{scan} advances the left pointer with one comparison at a time, searches from the right and charges the distance actually traversed. The resulting cut determines the recursive branch in \np{work}. Fuel makes the executable functions total. In the certified traces the pointer bounds show that the fuel suffices. In particular, no premise specifies the desired cuts or shrinkage rate.
 
 \heading{Same input.}
-The theorem \np{descending\_quantile} includes an executable minimum-index scan and counts its comparisons. The companion \np{descending\_median} computes the first median rank cost for both parities. Their common consequence \np{median\_vs\_quantile} states that, for all $n\ge4096$, the first median rank costs at most $2n$, while the quantile prefix for the same middle rank costs at least $n\lfloor\log_2 n\rfloor$. The interpolation index is an integer in the model.
+The theorem \np{descending\_quantile} uses an executable minimum-index scan and charges $n-1$ comparisons for it. The companion \np{descending\_median} computes the first median rank cost for both parities. Their common consequence \np{median\_vs\_quantile} states that, for all $n\ge4096$, the first median rank costs at most $2n$, while the quantile prefix for the same middle rank costs at least $n\lfloor\log_2 n\rfloor$. The interpolation index is an integer in the model.
 
 \heading{Offsets.}
 Theorem \np{exact\_rotation} proves the increasing full-depth identity. Theorem \np{descending\_exact} takes a decreasing prefix of the smallest ranks with an arbitrary larger suffix. It verifies the three initial partitions, the subsequent invariant and the exact costs. Let $W_r$ be ordinary median work on a descending array shifted by $r$ and let $D=2\lfloor\log_2 n\rfloor$. Theorem \np{uniform\_descending} proves the finite inequalities
@@ -749,13 +752,13 @@ Theorem \np{exact\_rotation} proves the increasing full-depth identity. Theorem 
      \ \le\ \sum_{r=0}^{n-1}W_r \ \le\ nD(2n+2)
                  \qquad (n\ge4096).
 \]
-The stronger count of qualifying offsets follows in \np{phase\_lower} from the explicit two intervals. Theorem \np{long\_budget} treats a linear budget.
+Theorem \np{good\_count} gives at least $\lfloor h/2\rfloor-6d-55$ qualifying offsets when $64(d+3)\le h$. Theorem \np{phase\_lower} sums their contributions. Theorem \np{descending\_formula} gives \eqref{eq:phase} with the denominator cleared. Theorem \np{long\_budget} treats a linear budget.
 
 \heading{Complete costs.}
 A separate inductive model \np{Run} checks the recurrence for the upper bound. Each fresh call has at most $Us$ ordinary work on size $s$. A fallback split at size $s$ costs at most $Us$ locally, with a fresh pivot call of size at most $s/5$ and a retained child at most $3s/4$. This latter relaxation of $0.7s+O(1)$ holds above a fixed cutoff, with smaller cases charged locally. The coefficients $30$ for fresh calls and $29$ for fallback give the induction since $1+30/5+29(3/4)\le29$. Theorem \np{full\_average} applies to any complete cost satisfying this model and dominating the proved prefix. One may take $U=O(1+D)$ here and constant $U$ for the cumulative-work policy below.
 
 \heading{Boundary of the verification.}
-The formal proofs cover the counted ordinary phase and a separate cost recurrence. The correspondence to C++, NumPy dispatch, later ranks, the split hypotheses for the actual fallback, the sharper asymptotic constants, and the probability arguments for noisy weights are mathematical arguments in this paper. We do not claim a verified compiler translation or a formal development of the Gumbel analysis. The axiom audit checks eleven named results and permits only the standard Lean axioms of propositional extensionality, choice and quotient soundness.
+Lean checks the ordinary phase and a separate cost recurrence. The C++ correspondence, dispatch, later ranks, fallback size hypotheses, asymptotic constants and probability arguments remain on paper. The audit checks every library and solution declaration for dependencies outside propositional extensionality, choice and quotient soundness.
 
 \clearpage
 \section{Remedies, limitations and open problems}\label{s:end}
@@ -769,7 +772,7 @@ Use Musser's cumulative work test. At each fresh call of size $s$, give ordinary
 When the data are already known to be sorted, a central element or its two neighbors can be read directly. For an unsorted array the library has to determine their ranks. In the second situation, the combination of minimum selection and subsequent pivot choice can be costly even if the data happen to be sorted. On a decreasing array, the pair of calls in Theorem~\ref{t:edge} illustrates that a change in the list of requested ranks alone can change the complexity. The median function has its own bad orders, including the shifts of Theorem~\ref{t:phase}. Its advantage on one input family gives no universal speed guarantee.
 
 \heading{Implications for testing.}
-A regression suite can use three inexpensive families. A one-place rotation of increasing keys tests slow progress in one direction. Decreasing keys and a preliminary minimum test alternating cuts. A sweep of cyclic shifts of decreasing data checks how often the same behavior arises after more complicated exchanges. These tests require no search for a bad permutation. Logging the sum of partition lengths separately from the time in the fallback can distinguish a late switch from an expensive fallback. A change in a machine-specific timing alone cannot make that distinction.
+Structured inputs give inexpensive regression tests. A one-place rotation of increasing keys tests slow progress in one direction. Decreasing keys and a preliminary minimum test alternating cuts. A sweep of cyclic shifts of decreasing data checks how often the same behavior arises after more complicated exchanges. These tests require no search for a bad permutation. Logging the sum of partition lengths separately from the time in the fallback can distinguish a late switch from an expensive fallback. A change in a machine-specific timing alone cannot make that distinction.
 
 \heading{Scope.}
 We assume scalable indices and distinct keys. Rounding can create ties. These bounds concern the specified generic kernels and do not predict corpus-specific timings.
@@ -782,7 +785,10 @@ Is the $\Omega(n\log\log n)$ bound sharp for random rotations of increasing inpu
 \bibitem{alex} A. Alexandrescu, \href{https://doi.org/10.4230/LIPIcs.SEA.2017.24}{Fast deterministic selection}, 16th International Symposium on Experimental Algorithms, LIPIcs \textbf{75} (2017), 24:1--24:19.
 \bibitem{bm} J. L. Bentley and M. D. McIlroy, \href{https://gallium.inria.fr/~maranget/X/421/09/bentley93engineering.pdf}{Engineering a sort function}, Software: Practice and Experience \textbf{23} (1993), 1249--1265.
 \bibitem{bfprt} M. Blum, R. W. Floyd, V. Pratt, R. L. Rivest and R. E. Tarjan, \href{https://doi.org/10.1016/S0022-0000(73)80033-9}{Time bounds for selection}, J. Comput. System Sci. \textbf{7} (1973), 448--461.
+\bibitem{cslib} CSLib Frontier, \href{https://www.cslib.io/cslib-frontier/CslibFrontier/Algorithms/Lean/Query/Select/Cost.html}{A linear comparison bound for deterministic selection} and \href{https://www.cslib.io/cslib-frontier/CslibFrontier/Algorithms/WordRAM/Quickselect.html}{In-place randomized quickselect on the word RAM}, Lean library.
+\bibitem{eberl} M. Eberl, \href{https://isa-afp.org/entries/Median_Of_Medians_Selection.html}{The median-of-medians selection algorithm}, Archive of Formal Proofs (2017).
 \bibitem{es} P. S. Efraimidis and P. G. Spirakis, \href{https://doi.org/10.1016/j.ipl.2005.11.003}{Weighted random sampling with a reservoir}, Inform. Process. Lett. \textbf{97} (2006), 181--185.
+\bibitem{findproof} J.-C. Filli\^atre, \href{https://usr.lmf.cnrs.fr/~jcf/ftp/publis/find.pdf}{Formal proof of a program: Find}, Science of Computer Programming \textbf{64} (2007), 332--340.
 \bibitem{fr} R. W. Floyd and R. L. Rivest, \href{https://people.csail.mit.edu/rivest/pubs/FR75a.pdf}{Expected time bounds for selection}, Commun. ACM \textbf{18} (1975), 165--172.
 \bibitem{fouz} M. Fouz, M. Kufleitner, B. Manthey and N. Zeini Jahromi, \href{https://doi.org/10.1007/s00453-011-9490-9}{On smoothed analysis of Quicksort and Hoare's Find}, Algorithmica \textbf{62} (2012), 879--905.
 \bibitem{harris} C. R. Harris et al., \href{https://doi.org/10.1038/s41586-020-2649-2}{Array programming with NumPy}, Nature \textbf{585} (2020), 357--362.
@@ -794,11 +800,12 @@ Is the $\Omega(n\log\log n)$ bound sharp for random rotations of increasing inpu
 \bibitem{kpm} P. Kirschenhofer, H. Prodinger and C. Mart\'inez, \href{https://www.cs.upc.edu/~conrado/research/papers/rsa-kpm97.pdf}{Analysis of Hoare's FIND algorithm with median-of-three partition}, Random Structures Algorithms \textbf{10} (1997), 143--156.
 \bibitem{kool} W. Kool, H. van Hoof and M. Welling, \href{https://proceedings.mlr.press/v97/kool19a.html}{Stochastic beams and where to find them: The Gumbel-top-$k$ trick for sampling sequences without replacement}, Proc. Mach. Learn. Res. \textbf{97} (2019), 3499--3508.
 \bibitem{lilly} B. Lilly, \href{https://cs.stackexchange.com/a/92070}{Answer on worst cases for median-of-three quicksort}, Computer Science Stack Exchange, May 18, 2018.
+\bibitem{lillypaper} B. Lilly, \href{https://raw.githubusercontent.com/brucelilly/quickselect/19e0a292197ea25f311d9ba7aa4681142cc08f9a/lib/libmedian/doc/pub/generic/paper.pdf\#page=14}{Sorting and selection without tears}, preprint (2020), Figs.~5 and~6.
 \bibitem{maddison} C. J. Maddison, \href{https://arxiv.org/abs/1602.05986}{A Poisson process model for Monte Carlo}, arXiv:1602.05986 (2016).
 \bibitem{mr} C. Mart\'inez and S. Roura, \href{https://doi.org/10.1137/S0097539700382108}{Optimal sampling strategies in Quicksort and Quickselect}, SIAM J. Comput. \textbf{31} (2001), 683--705.
 \bibitem{musser} D. R. Musser, \href{https://webpages.charlotte.edu/rbunescu/courses/ou/cs4040/introsort.pdf}{Introspective sorting and selection algorithms}, Software: Practice and Experience \textbf{27} (1997), 983--993.
 \bibitem{npdocs} NumPy Developers, \href{https://numpy.org/doc/stable/release/1.8.0-notes.html}{NumPy 1.8.0 release notes}, new functions partition and argpartition, and \href{https://numpy.org/doc/2.3/reference/generated/numpy.partition.html}{NumPy 2.3 reference, numpy.partition}, Notes. Versioned source links appear in Section~\ref{s:kernel}.
-\bibitem{ticket} bpleshakov, NumPy \href{https://github.com/numpy/numpy/issues/22186}{issue 22186}, and Kaushik-Iyer, \href{https://github.com/numpy/numpy/pull/22202}{pull request 22202}, August--September 2022.
+\bibitem{ticket} bpleshakov, NumPy \href{https://github.com/numpy/numpy/issues/22186}{issue 22186}, and Kaushik-Iyer, \href{https://github.com/numpy/numpy/pull/22202}{pull request 22202}, August and September 2022.
 \bibitem{valois} J. D. Valois, \href{https://dblp.org/rec/journals/spe/Valois00}{Introspective sorting and selection revisited}, Software: Practice and Experience \textbf{30} (2000), 617--638.
 \bibitem{xie} S. M. Xie, S. Santurkar, T. Ma and P. Liang, \href{https://proceedings.neurips.cc/paper_files/paper/2023/file/6b9aa8f418bde2840d5f4ab7a02f663b-Paper-Conference.pdf\#page=22}{Data selection for language models via importance resampling}, Advances in Neural Information Processing Systems \textbf{36} (2023), p.~22, implementation of importance resampling.
 \end{thebibliography}

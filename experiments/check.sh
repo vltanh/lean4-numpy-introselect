@@ -2,8 +2,11 @@
 # Run from any location. A fresh temporary directory keeps archived CSVs intact.
 set -euo pipefail
 cd "$(dirname "$0")"
-temporary=$(mktemp -d)
-trap 'rm -rf "$temporary"' EXIT
+scratch=${XDG_STATE_HOME:-$HOME/.local/state}/agent-scratch/numpy-introselect
+mkdir -p "$scratch"
+export TMPDIR="$scratch"
+temporary=$(mktemp -d -p "$scratch")
+echo "Comparison tables in $temporary"
 python -c 'import numpy, sys; assert sys.flags.optimize == 0, "Unset PYTHONOPTIMIZE to enable checks"; assert numpy.__version__=="2.3.5", "Use NumPy 2.3.5 for the exact driver layout checks."'
 python verify_overlap.py
 python verify_adjacent.py

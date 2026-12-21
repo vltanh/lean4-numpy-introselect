@@ -1,4 +1,4 @@
-import Introselect.Average
-import Introselect.Alternating
-import Introselect.Median
-import Introselect.Fallback
+module
+
+public import Introselect.Median
+public import Introselect.Fallback
