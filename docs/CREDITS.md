@@ -1,6 +1,6 @@
 # Credits and provenance
 
-The-Anh Vu-Le maintains [lean4-numpy-introselect](https://github.com/vltanh/lean4-numpy-introselect). The repository history records the [manuscript](https://github.com/vltanh/lean4-numpy-introselect/commit/2aca390), the [rotation proofs](https://github.com/vltanh/lean4-numpy-introselect/commit/7619577), the [median and fallback arguments](https://github.com/vltanh/lean4-numpy-introselect/commit/8b4e13d) and the [experiment harness](https://github.com/vltanh/lean4-numpy-introselect/commit/9f0d967).
+The-Anh Vu-Le maintains [lean4-numpy-introselect](https://github.com/formal-audit/lean4-numpy-introselect). The repository history records the [manuscript](https://github.com/formal-audit/lean4-numpy-introselect/commit/2aca390), the [rotation proofs](https://github.com/formal-audit/lean4-numpy-introselect/commit/7619577), the [median and fallback arguments](https://github.com/formal-audit/lean4-numpy-introselect/commit/8b4e13d) and the [experiment harness](https://github.com/formal-audit/lean4-numpy-introselect/commit/9f0d967).
 
 The generic selection extracts carry the NumPy Developers' [1.24.2](../experiments/LICENSE-numpy-1.24.2.txt) and [2.3.5](../experiments/LICENSE-numpy-2.3.5.txt) BSD license notices. Each header identifies its versioned source and Git blob. The [prior-work review](prior-work.md) lists independent formalizations consulted for context.
 

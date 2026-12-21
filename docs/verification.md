@@ -30,7 +30,7 @@ The [experiment guide](../experiments/README.md) covers the pinned NumPy environ
 
 | Field | Value |
 | --- | --- |
-| GitHub repository | [vltanh/lean4-numpy-introselect](https://github.com/vltanh/lean4-numpy-introselect) |
+| GitHub repository | [formal-audit/lean4-numpy-introselect](https://github.com/formal-audit/lean4-numpy-introselect) |
 | Project root | `.` |
 | Comparator configuration | [Palomar/comparator.json](../Palomar/comparator.json) |
 | Formalization metadata | [Palomar/formalization.yaml](../Palomar/formalization.yaml) |

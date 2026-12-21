@@ -1,6 +1,6 @@
 # When is NumPy selection linear? Medians, quantiles and random cyclic shifts in Lean 4
 
-[![Lean Action CI](https://github.com/vltanh/lean4-numpy-introselect/actions/workflows/lean.yml/badge.svg?branch=main)](https://github.com/vltanh/lean4-numpy-introselect/actions/workflows/lean.yml?query=branch%3Amain)
+[![Lean Action CI](https://github.com/formal-audit/lean4-numpy-introselect/actions/workflows/lean.yml/badge.svg?branch=main)](https://github.com/formal-audit/lean4-numpy-introselect/actions/workflows/lean.yml?query=branch%3Amain)
 
 On decreasing data, `np.median(x)` and `np.quantile(x, 0.5)` return the same middle value. The generic NumPy kernel uses $\Theta(n)$ comparisons for the direct median and $\Theta(n\log n)$ for the interpolated quantile. The difference begins with the quantile's request for the minimum. Moving it to the front changes which keys the next partition samples.
 
