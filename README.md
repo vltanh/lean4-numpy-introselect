@@ -35,7 +35,7 @@ The standalone [Challenge](Palomar/Challenge.lean) states the finite bounds. The
 | --- | --- |
 | `descending_median`, `descending_quantile` | Exact counts for the first median rank and the quantile prefix, for both parities. |
 | `median_vs_quantile` | For $n\ge4096$ the direct prefix costs at most $2n$ and the quantile prefix at least $n\lfloor\log_2 n\rfloor$. |
-| `rotation_run`, `rotation_prefix`, `exact_rotation` | A right shift of increasing ranks loses $r+1$ keys per pass while the fit condition holds. The prefix cost is an arithmetic sum. |
+| `rotation_run`, `rotation_prefix`, `exact_rotation` | For increasing ranks shifted right by $r>0$ with $2r\le\lfloor h/2\rfloor$ and target $k\le\lfloor h/2\rfloor$, the fit condition $\lfloor h/2\rfloor+d(r+1)<h$ ensures that each of the first $d$ passes discards $r+1$ keys. Their comparison counts form an arithmetic progression. |
 | `descending_exact`, `descending_rotation`, `descending_formula` | Exact cost for a decreasing block of the smallest ranks followed by any larger suffix. This includes decreasing rotations. |
 | `plan_of_good`, `median_cost_good`, `good_count` | Explicit intervals certify expensive median calls for at least $n/2-O(D)$ offsets. |
 | `phase_lower`, `work_cap`, `phase_upper` | Lower and upper sums over cyclic shifts and a pointwise bound for arbitrary inputs. |

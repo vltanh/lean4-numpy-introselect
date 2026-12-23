@@ -154,17 +154,25 @@ alignment:
       lean: IntroselectChallenge.rotation_run
       module: Palomar.Solution
       status: proved
-      note: Cost through a fitting number of passes within a larger allowance.
+      note: >-
+        For r > 0, 2r ≤ ⌊h/2⌋, k ≤ ⌊h/2⌋ and ⌊h/2⌋ + d(r + 1) < h,
+        the cost at allowance D ≥ d is at least prefixCost r d h,
+        with equality at D = d.
     - source: "p:up"
       lean: IntroselectChallenge.rotation_prefix
       module: Palomar.Solution
       status: proved
-      note: Arithmetic progression for any fitting prefix on increasing rotations.
+      note: >-
+        For r > 0, 2r ≤ ⌊h/2⌋, k ≤ ⌊h/2⌋ and ⌊h/2⌋ + d(r + 1) < h,
+        the cost of the first d passes on an increasing rotation is the
+        sum of an arithmetic progression.
     - source: "p:up"
       lean: IntroselectChallenge.exact_rotation
       module: Palomar.Solution
       status: proved
-      note: Logarithmic allowance identity, including equation (4) for a unit shift.
+      note: >-
+        The identity at logarithmic allowance D requires r > 0, 2r ≤ ⌊h/2⌋,
+        k ≤ ⌊h/2⌋ and ⌊h/2⌋ + D(r + 1) < h. A unit shift gives equation (4).
     - source: "t:phase"
       lean: IntroselectChallenge.descending_exact
       module: Palomar.Solution
